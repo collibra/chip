@@ -1,4 +1,4 @@
-package chip
+package chip_test
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/collibra/chip/pkg/chip"
 	"github.com/collibra/chip/pkg/clients"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -36,7 +37,7 @@ func answerNode(t *testing.T, s *jsonschema.Schema) *jsonschema.Schema {
 }
 
 func TestBuildSchemaReplacesUntypedAnswer(t *testing.T) {
-	answer := answerNode(t, buildSchema[answerProbe](clients.AssessmentTypeSchemas()))
+	answer := answerNode(t, chip.BuildSchemaForTest[answerProbe](clients.AssessmentTypeSchemas()))
 
 	if answer.Type != "object" {
 		t.Errorf("answer: got Type=%q, want %q", answer.Type, "object")
@@ -50,7 +51,7 @@ func TestBuildSchemaReplacesUntypedAnswer(t *testing.T) {
 
 	// Without the override the reflector renders Value ("any") as the boolean
 	// schema true, which strict MCP clients reject.
-	raw, err := json.Marshal(buildSchema[answerProbe](clients.AssessmentTypeSchemas()))
+	raw, err := json.Marshal(chip.BuildSchemaForTest[answerProbe](clients.AssessmentTypeSchemas()))
 	if err != nil {
 		t.Fatalf("marshaling schema: %v", err)
 	}
@@ -63,14 +64,14 @@ func TestTypelessOverrideBecomesNullOnly(t *testing.T) {
 	untyped := map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[clients.Answer](): {OneOf: []*jsonschema.Schema{{Type: "object"}}},
 	}
-	answer := answerNode(t, buildSchema[answerProbe](untyped))
+	answer := answerNode(t, chip.BuildSchemaForTest[answerProbe](untyped))
 	if answer.Type != "null" && !slices.Equal(answer.Types, []string{"null"}) {
 		t.Errorf("type-less override kept Type=%q Types=%v; expected null only", answer.Type, answer.Types)
 	}
 }
 
 func TestAnswerSchemaAcceptsEveryAnswerType(t *testing.T) {
-	resolved, err := buildSchema[answerProbe](clients.AssessmentTypeSchemas()).Resolve(nil)
+	resolved, err := chip.BuildSchemaForTest[answerProbe](clients.AssessmentTypeSchemas()).Resolve(nil)
 	if err != nil {
 		t.Fatalf("resolving schema: %v", err)
 	}
@@ -112,7 +113,7 @@ func TestAnswerSchemaAcceptsEveryAnswerType(t *testing.T) {
 }
 
 func TestAnswerSchemaAcceptsUnansweredQuestion(t *testing.T) {
-	resolved, err := buildSchema[answerProbe](clients.AssessmentTypeSchemas()).Resolve(nil)
+	resolved, err := chip.BuildSchemaForTest[answerProbe](clients.AssessmentTypeSchemas()).Resolve(nil)
 	if err != nil {
 		t.Fatalf("resolving schema: %v", err)
 	}
@@ -128,7 +129,7 @@ func validateProbe(t *testing.T, resolved *jsonschema.Resolved, questionAndAnswe
 	if err := json.Unmarshal([]byte(wire), &probe); err != nil {
 		t.Fatalf("decoding %s: %v", wire, err)
 	}
-	normalizeNilCollections(reflect.ValueOf(&probe).Elem())
+	chip.NormalizeNilCollectionsForTest(reflect.ValueOf(&probe).Elem())
 	out, err := json.Marshal(probe)
 	if err != nil {
 		t.Fatalf("marshaling probe: %v", err)

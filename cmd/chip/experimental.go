@@ -19,6 +19,7 @@ import (
 var knownExperimentalFeatures = map[string]string{
 	skills.FeatureName:                 "Embedded skill catalog served via list_collibra_skills and load_collibra_skill.",
 	tools.ContextSpecificationsFeature: "Context specification tools: list_context_specifications, get_context_specification, and contextSpecificationId parameter on get_asset_details.",
+	tools.DataAccessFeatureName:        "Collibra Data Access tools: search Data Access users and groups (search_data_access_identities) and data objects (search_data_access_objects); check what a user can do on a data object and through which access controls (check_user_data_object_access); resolve a data source (get_data_access_data_source) or a single access control with its owners and who/what scope (get_data_access_control_details); and raise an access request on a catalog asset through the role linked to it (create_asset_access_request, which WRITES behind a confirm checkpoint).",
 }
 
 // validateExperimental warns (without exiting) when the user enabled an
