@@ -903,10 +903,11 @@ func resolveCollibraUserEmail(ctx context.Context, httpClient *http.Client, iden
 		return identifier, "", nil
 	}
 
-	user, err := FindUserByUsername(ctx, httpClient, identifier)
+	search, err := FindUsersByName(ctx, httpClient, identifier)
 	if err != nil {
 		return "", "", err
 	}
+	user := exactUsernameMatch(search.Users, identifier)
 	if user == nil {
 		return "", fmt.Sprintf("no Collibra user with username %q — supply an email address instead", identifier), nil
 	}
