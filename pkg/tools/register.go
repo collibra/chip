@@ -12,13 +12,16 @@ import (
 	"github.com/collibra/chip/pkg/tools/create_asset"
 	"github.com/collibra/chip/pkg/tools/create_dq_job"
 	"github.com/collibra/chip/pkg/tools/create_dq_rule"
+	"github.com/collibra/chip/pkg/tools/create_dq_rule_template"
 	"github.com/collibra/chip/pkg/tools/delete_dq_job"
 	"github.com/collibra/chip/pkg/tools/delete_dq_job_run"
+	"github.com/collibra/chip/pkg/tools/delete_dq_rule_template"
 	"github.com/collibra/chip/pkg/tools/deploy_dq_rule_template"
 	"github.com/collibra/chip/pkg/tools/discover_business_glossary"
 	"github.com/collibra/chip/pkg/tools/discover_data_assets"
 	"github.com/collibra/chip/pkg/tools/edit_assessment"
 	"github.com/collibra/chip/pkg/tools/edit_asset"
+	"github.com/collibra/chip/pkg/tools/edit_dq_rule_template"
 	"github.com/collibra/chip/pkg/tools/find_dq_rules"
 	"github.com/collibra/chip/pkg/tools/generate_dq_rule_sql"
 	"github.com/collibra/chip/pkg/tools/get_assessment"
@@ -48,6 +51,7 @@ import (
 	"github.com/collibra/chip/pkg/tools/pull_data_contract_manifest"
 	"github.com/collibra/chip/pkg/tools/push_data_contract_manifest"
 	"github.com/collibra/chip/pkg/tools/remove_data_classification_match"
+	"github.com/collibra/chip/pkg/tools/remove_dq_rule_template_link"
 	"github.com/collibra/chip/pkg/tools/search_asset_keyword"
 	"github.com/collibra/chip/pkg/tools/search_catalog_columns"
 	"github.com/collibra/chip/pkg/tools/search_data_classes"
@@ -126,6 +130,10 @@ func RegisterAll(server *chip.Server, client *http.Client, toolConfig *chip.Serv
 		toolRegister(server, toolConfig, list_dq_rule_templates.NewTool(client))
 		toolRegister(server, toolConfig, get_dq_rule_template.NewTool(client))
 		toolRegister(server, toolConfig, deploy_dq_rule_template.NewTool(client))
+		toolRegister(server, toolConfig, create_dq_rule_template.NewTool(client))
+		toolRegister(server, toolConfig, edit_dq_rule_template.NewTool(client))
+		toolRegister(server, toolConfig, delete_dq_rule_template.NewTool(client))
+		toolRegister(server, toolConfig, remove_dq_rule_template_link.NewTool(client))
 		toolRegister(server, toolConfig, generate_dq_rule_sql.NewTool(client))
 		toolRegister(server, toolConfig, find_dq_rules.NewTool(client))
 		toolRegister(server, toolConfig, cancel_dq_job_run.NewTool(client))

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
 
 	"github.com/collibra/chip/pkg/chip"
 	"github.com/collibra/chip/pkg/clients"
@@ -28,6 +29,14 @@ const (
 
 const defaultLimit = 100
 
+// querySearchPageSize and querySearchMaxPages bound the scan a query makes: the
+// DQ list endpoint cannot search descriptions, so a query reads the templates
+// matching the other filters and searches them here.
+const (
+	querySearchPageSize = 1000
+	querySearchMaxPages = 10
+)
+
 // Input is the tool's typed input. All fields are optional filters/pagination.
 type Input struct {
 	Name      string `json:"name,omitempty" jsonschema:"Optional. Partial-match filter on the template name."`
@@ -35,6 +44,7 @@ type Input struct {
 	IsSystem  *bool  `json:"isSystem,omitempty" jsonschema:"Optional. Filter by origin: true = built-in (system) templates only, false = custom user-defined templates only, omit = all."`
 	Offset    int    `json:"offset,omitempty" jsonschema:"Optional. Pagination offset (min 0). Defaults to 0."`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Optional. Max templates to return (1-1000). Defaults to 100."`
+	Query     string `json:"query,omitempty" jsonschema:"Optional. Search by purpose: words matched case-insensitively against each template's name, description and dimensions, e.g. 'completeness', 'email format' or 'future date'. Every meaningful word must match; filler words such as 'template' or 'check' are ignored. Combines with the other filters."`
 }
 
 // Template is one returned rule template.
@@ -45,6 +55,8 @@ type Template struct {
 	Dimensions  []string `json:"dimensions,omitempty" jsonschema:"Data quality dimensions (categories such as Accuracy, Completeness, Validity) the template covers."`
 	Tolerance   *int     `json:"tolerance,omitempty" jsonschema:"Default tolerance — number of failing ('breaking') records allowed before a rule fails; a count, not a percentage — when set."`
 	IsSystem    bool     `json:"isSystem" jsonschema:"True for built-in (system) templates, false for custom user-defined ones."`
+	// DeployedRuleCount is how many rules are deployed from the template.
+	DeployedRuleCount int64 `json:"deployedRuleCount" jsonschema:"How many rules (checks on data quality jobs) are currently deployed from this template. Use get_data_quality_rule_template with includeDeployments=true to see them."`
 }
 
 // Output is the typed response.
@@ -63,7 +75,9 @@ func NewTool(collibraClient *http.Client) *chip.Tool[Input, Output] {
 		Description: "List the data quality rule templates available in the connected DQ environment — built-in " +
 			"(OOTB, i.e. out-of-the-box) templates plus any custom user-defined ones. Each template is a parameterized SQL pattern that " +
 			"can be deployed as concrete rules (checks; Collibra calls them 'monitors') across columns via deploy_data_quality_rule_template. Optional filters: name, " +
-			"dimension (a data-quality category such as Accuracy or Completeness), and isSystem (built-in vs custom). Paginated (offset/limit).",
+			"dimension (a data-quality category such as Accuracy or Completeness), isSystem (built-in vs custom), and query, a search by purpose over each template's name, description and dimensions. " +
+			"Each template carries deployedRuleCount, the number of rules currently deployed from it. Paginated (offset/limit). Read-only. " +
+			"Example user questions: \"What completeness templates do we have?\"; \"Is there a template that checks email format?\"; \"Which custom templates are used the most?\"",
 		Handler:     handler(collibraClient),
 		Permissions: []string{},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: chip.Ptr(false), IdempotentHint: true, OpenWorldHint: chip.Ptr(false)},
@@ -83,13 +97,20 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 			return Output{Status: StatusValidationError, Message: "limit must be between 1 and 1000."}, nil
 		}
 
-		list, err := clients.ListDQRuleTemplates(ctx, collibraClient, clients.ListDQRuleTemplatesParams{
+		params := clients.ListDQRuleTemplatesParams{
 			Name:      strings.TrimSpace(input.Name),
 			Dimension: strings.TrimSpace(input.Dimension),
 			IsSystem:  input.IsSystem,
 			Offset:    input.Offset,
 			Limit:     limit,
-		})
+		}
+		var list *clients.DQRuleTemplateList
+		var err error
+		if words := queryWords(input.Query); len(words) > 0 {
+			list, err = searchByQuery(ctx, collibraClient, params, words)
+		} else {
+			list, err = clients.ListDQRuleTemplates(ctx, collibraClient, params)
+		}
 		if err != nil {
 			return Output{Status: StatusError, Message: fmt.Sprintf("Could not list templates: %v", err)}, nil
 		}
@@ -103,6 +124,8 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 				Dimensions:  t.Dimensions,
 				Tolerance:   t.Tolerance,
 				IsSystem:    t.IsSystem,
+
+				DeployedRuleCount: t.DeployedRuleCount,
 			})
 		}
 
@@ -113,4 +136,63 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 			Total:     list.Total,
 		}, nil
 	}
+}
+
+// fillerWords are dropped from a query: they describe every template, so
+// requiring them would match nothing.
+var fillerWords = map[string]bool{
+	"a": true, "an": true, "the": true, "and": true, "or": true, "of": true, "for": true, "to": true, "in": true, "on": true,
+	"is": true, "are": true, "do": true, "does": true, "we": true, "have": true, "what": true, "which": true, "that": true, "with": true,
+	"template": true, "templates": true, "rule": true, "rules": true, "check": true, "checks": true, "dq": true, "quality": true, "data": true,
+}
+
+// queryWords splits a query into the lower-cased words a template must match.
+func queryWords(query string) []string {
+	var words []string
+	for _, word := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if !fillerWords[word] {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+// searchByQuery reads every template matching the server-side filters, keeps
+// those matching all query words, and pages the result.
+func searchByQuery(ctx context.Context, collibraClient *http.Client, params clients.ListDQRuleTemplatesParams, words []string) (*clients.DQRuleTemplateList, error) {
+	var matched []clients.DQRuleTemplate
+	scan := params
+	scan.Limit = querySearchPageSize
+	for page := 0; page < querySearchMaxPages; page++ {
+		scan.Offset = page * querySearchPageSize
+		list, err := clients.ListDQRuleTemplates(ctx, collibraClient, scan)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list.Results {
+			if matchesAll(t, words) {
+				matched = append(matched, t)
+			}
+		}
+		if len(list.Results) < querySearchPageSize || int64(scan.Offset+len(list.Results)) >= list.Total {
+			break
+		}
+	}
+	start := min(params.Offset, len(matched))
+	end := min(start+params.Limit, len(matched))
+	return &clients.DQRuleTemplateList{Results: matched[start:end], Total: int64(len(matched)), Offset: int64(params.Offset), Limit: int64(params.Limit)}, nil
+}
+
+// matchesAll reports whether every word, or its singular, appears in the
+// template's name, description or dimensions.
+func matchesAll(t clients.DQRuleTemplate, words []string) bool {
+	text := strings.ToLower(t.Name + " " + strings.ReplaceAll(t.Name, "_", " ") + " " + t.Description + " " + strings.Join(t.Dimensions, " "))
+	for _, word := range words {
+		if !strings.Contains(text, word) && !strings.Contains(text, strings.TrimSuffix(word, "s")) {
+			return false
+		}
+	}
+	return true
 }
