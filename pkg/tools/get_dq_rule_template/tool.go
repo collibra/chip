@@ -50,7 +50,7 @@ type Template struct {
 	SQL               string   `json:"sql,omitempty"`
 	Dialect           string   `json:"dialect,omitempty"`
 	Dimensions        []string `json:"dimensions,omitempty"`
-	Tolerance         *int     `json:"tolerance,omitempty"`
+	Tolerance         *int     `json:"tolerance,omitempty" jsonschema:"Legacy default tolerance: the number of failing records allowed before a deployed rule fails — a count, not a percentage. See tolerancePercent for the percentage the template tools set."`
 	IsSystem          bool     `json:"isSystem"`
 	DeployedRuleCount int64    `json:"deployedRuleCount"`
 	TolerancePercent  *float64 `json:"tolerancePercent,omitempty" jsonschema:"Default tolerance as a percentage of failing records allowed before a deployed rule fails, when the template sets one."`
@@ -79,7 +79,7 @@ func NewTool(collibraClient *http.Client) *chip.Tool[Input, Output] {
 		Name:  "get_data_quality_rule_template",
 		Title: "Get Data Quality Rule Template",
 		Description: "Read a single data quality rule template by name — its parameterized SQL, dimensions (data-quality categories such as Accuracy or Completeness), " +
-			"default tolerance (number of failing records allowed before a rule fails; a count, not a percentage), whether it is built-in (system) vs custom, and how many rules have been deployed from it. " +
+			"default tolerance — tolerance is the older count of failing records allowed before a rule fails (a count, not a percentage), tolerancePercent the percentage of failing records allowed, which is what create_data_quality_rule_template and edit_data_quality_rule_template set — whether it is built-in (system) vs custom, and how many rules have been deployed from it. " +
 			"A rule template is a reusable SQL check that is deployed as concrete rules (Collibra calls them 'monitors') on data quality jobs (a job, also called a 'dataset', is a saved check on one database table). " +
 			"Set includeDeployments=true to also list the deployed rules — job, rule and column, plus each rule's last run status — with the total; the list is capped by limit (default 25) and can be narrowed by deploymentFilter (matches the rule or job name). " +
 			"Use it before changing or retiring a template, to see which rules the change would reach. To browse or search templates use list_data_quality_rule_templates instead. Read-only. " +

@@ -53,8 +53,10 @@ type Template struct {
 	Description string   `json:"description,omitempty" jsonschema:"What the template checks."`
 	SQL         string   `json:"sql,omitempty" jsonschema:"Parameterized SQL pattern (uses a {{column}} placeholder)."`
 	Dimensions  []string `json:"dimensions,omitempty" jsonschema:"Data quality dimensions (categories such as Accuracy, Completeness, Validity) the template covers."`
-	Tolerance   *int     `json:"tolerance,omitempty" jsonschema:"Default tolerance — number of failing ('breaking') records allowed before a rule fails; a count, not a percentage — when set."`
-	IsSystem    bool     `json:"isSystem" jsonschema:"True for built-in (system) templates, false for custom user-defined ones."`
+	Tolerance   *int     `json:"tolerance,omitempty" jsonschema:"Legacy default tolerance — number of failing ('breaking') records allowed before a rule fails; a count, not a percentage — when set. See tolerancePercent for the percentage the template tools set."`
+	// TolerancePercent is the percentage tolerance create/edit set.
+	TolerancePercent *float64 `json:"tolerancePercent,omitempty" jsonschema:"Default tolerance as a percentage of failing records allowed before a deployed rule fails, when set. This is the value create_data_quality_rule_template and edit_data_quality_rule_template set."`
+	IsSystem         bool     `json:"isSystem" jsonschema:"True for built-in (system) templates, false for custom user-defined ones."`
 	// DeployedRuleCount is how many rules are deployed from the template.
 	DeployedRuleCount int64 `json:"deployedRuleCount" jsonschema:"How many rules (checks on data quality jobs) are currently deployed from this template. Use get_data_quality_rule_template with includeDeployments=true to see them."`
 }
@@ -106,8 +108,9 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 		}
 		var list *clients.DQRuleTemplateList
 		var err error
+		truncated := false
 		if words := queryWords(input.Query); len(words) > 0 {
-			list, err = searchByQuery(ctx, collibraClient, params, words)
+			list, truncated, err = searchByQuery(ctx, collibraClient, params, words)
 		} else {
 			list, err = clients.ListDQRuleTemplates(ctx, collibraClient, params)
 		}
@@ -125,13 +128,19 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 				Tolerance:   t.Tolerance,
 				IsSystem:    t.IsSystem,
 
+				TolerancePercent: t.TolerancePercent,
+
 				DeployedRuleCount: t.DeployedRuleCount,
 			})
 		}
 
+		message := fmt.Sprintf("Returned %d of %d template(s).", len(templates), list.Total)
+		if truncated {
+			message += fmt.Sprintf(" The query searched only the first %d templates, so more may match; narrow with name, dimension or isSystem.", querySearchPageSize*querySearchMaxPages)
+		}
 		return Output{
 			Status:    StatusSuccess,
-			Message:   fmt.Sprintf("Returned %d of %d template(s).", len(templates), list.Total),
+			Message:   message,
 			Templates: templates,
 			Total:     list.Total,
 		}, nil
@@ -152,7 +161,7 @@ func queryWords(query string) []string {
 	for _, word := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
-		if !fillerWords[word] {
+		if len(word) >= 2 && !fillerWords[word] {
 			words = append(words, word)
 		}
 	}
@@ -161,15 +170,19 @@ func queryWords(query string) []string {
 
 // searchByQuery reads every template matching the server-side filters, keeps
 // those matching all query words, and pages the result.
-func searchByQuery(ctx context.Context, collibraClient *http.Client, params clients.ListDQRuleTemplatesParams, words []string) (*clients.DQRuleTemplateList, error) {
+//
+// truncated reports that the scan stopped at querySearchMaxPages pages with
+// templates left unread, so total undercounts the matches.
+func searchByQuery(ctx context.Context, collibraClient *http.Client, params clients.ListDQRuleTemplatesParams, words []string) (*clients.DQRuleTemplateList, bool, error) {
 	var matched []clients.DQRuleTemplate
+	truncated := true
 	scan := params
 	scan.Limit = querySearchPageSize
 	for page := 0; page < querySearchMaxPages; page++ {
 		scan.Offset = page * querySearchPageSize
 		list, err := clients.ListDQRuleTemplates(ctx, collibraClient, scan)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, t := range list.Results {
 			if matchesAll(t, words) {
@@ -177,12 +190,13 @@ func searchByQuery(ctx context.Context, collibraClient *http.Client, params clie
 			}
 		}
 		if len(list.Results) < querySearchPageSize || int64(scan.Offset+len(list.Results)) >= list.Total {
+			truncated = false
 			break
 		}
 	}
 	start := min(params.Offset, len(matched))
 	end := min(start+params.Limit, len(matched))
-	return &clients.DQRuleTemplateList{Results: matched[start:end], Total: int64(len(matched)), Offset: int64(params.Offset), Limit: int64(params.Limit)}, nil
+	return &clients.DQRuleTemplateList{Results: matched[start:end], Total: int64(len(matched)), Offset: int64(params.Offset), Limit: int64(params.Limit)}, truncated, nil
 }
 
 // matchesAll reports whether every word, or its singular, appears in the
@@ -190,7 +204,7 @@ func searchByQuery(ctx context.Context, collibraClient *http.Client, params clie
 func matchesAll(t clients.DQRuleTemplate, words []string) bool {
 	text := strings.ToLower(t.Name + " " + strings.ReplaceAll(t.Name, "_", " ") + " " + t.Description + " " + strings.Join(t.Dimensions, " "))
 	for _, word := range words {
-		if !strings.Contains(text, word) && !strings.Contains(text, strings.TrimSuffix(word, "s")) {
+		if !strings.Contains(text, word) && (len(word) <= 3 || !strings.Contains(text, strings.TrimSuffix(word, "s"))) {
 			return false
 		}
 	}

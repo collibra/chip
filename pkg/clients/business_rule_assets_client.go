@@ -3,6 +3,7 @@ package clients
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -106,7 +107,7 @@ func notFoundProblem(ref string, closest []BusinessRuleAssetMatch) string {
 // Business Rule asset, or "" when it is.
 func checkBusinessRuleAssetID(ctx context.Context, collibraHttpClient *http.Client, id, businessRuleTypeID string) (string, error) {
 	asset, err := GetAssetIdentity(ctx, collibraHttpClient, id)
-	if err != nil && err.Error() == "not found" {
+	if errors.Is(err, ErrAssetNotFound) {
 		return fmt.Sprintf("no asset has the UUID %s — check the id, or pass the Business Rule asset's exact name instead", id), nil
 	}
 	if err != nil {

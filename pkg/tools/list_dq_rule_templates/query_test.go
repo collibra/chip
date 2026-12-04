@@ -1,6 +1,7 @@
 package list_dq_rule_templates_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -81,5 +82,35 @@ func TestList_WithoutQueryKeepsServerPaging(t *testing.T) {
 	requests := s.Requests(http.MethodGet, "/rest/dq/1.0/ruleTemplates")
 	if len(requests) != 1 || !strings.Contains(requests[0].Query, "offset=5") || !strings.Contains(requests[0].Query, "limit=10") {
 		t.Fatalf("requests = %+v, want one call carrying offset=5&limit=10", requests)
+	}
+}
+
+func TestList_QueryIgnoresSingleLetterWords(t *testing.T) {
+	s := libraryServer(t)
+
+	out, _ := list_dq_rule_templates.NewTool(s.Client).Handler(t.Context(), list_dq_rule_templates.Input{Query: "email's format"})
+	if len(out.Templates) != 0 {
+		t.Fatalf("templates = %+v, want none: 'format' matches nothing and the stray 's' must not match everything", out.Templates)
+	}
+	out, _ = list_dq_rule_templates.NewTool(s.Client).Handler(t.Context(), list_dq_rule_templates.Input{Query: "email's"})
+	if len(out.Templates) != 1 || out.Templates[0].Name != "valid_email" {
+		t.Fatalf("templates = %+v, want only valid_email", out.Templates)
+	}
+}
+
+func TestList_QueryReportsATruncatedScan(t *testing.T) {
+	rows := make([]string, 0, 1000)
+	for i := 0; i < 1000; i++ {
+		rows = append(rows, fmt.Sprintf(`{"id":"t%d","ruleTemplateName":"tmpl_%d","description":"Generic check.","dimensions":["Validity"],"isSystem":false,"deployedRuleCount":0}`, i, i))
+	}
+	s := testutil.NewRecordingServer(t)
+	s.Respond("GET /rest/dq/1.0/ruleTemplates", http.StatusOK, `{"results":[`+strings.Join(rows, ",")+`],"total":20000,"offset":0,"limit":1000}`)
+
+	out, _ := list_dq_rule_templates.NewTool(s.Client).Handler(t.Context(), list_dq_rule_templates.Input{Query: "completeness"})
+	if !strings.Contains(out.Message, "searched only the first 10000 templates") {
+		t.Fatalf("message = %q, want a truncation note", out.Message)
+	}
+	if got := len(s.Requests(http.MethodGet, "/rest/dq/1.0/ruleTemplates")); got != 10 {
+		t.Errorf("pages read = %d, want 10", got)
 	}
 }

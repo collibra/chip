@@ -294,6 +294,12 @@ func merge(ctx context.Context, collibraClient *http.Client, input Input, stored
 	if len(merged.Dimensions) == 0 {
 		return nil, nil, invalid("this template has no stored dimensions and the data quality service requires at least one — supply dimensions.")
 	}
+	// The template reads back a count tolerance but no tolerancePercent. The
+	// PUT is a full replacement that carries only tolerancePercent, so sending
+	// it without one could clear the tolerance on every deployed rule.
+	if stored.Tolerance != nil && stored.TolerancePercent == nil && input.TolerancePercent == nil {
+		return nil, nil, invalid(fmt.Sprintf("this template stores its tolerance as a count (%d failing records) with no tolerancePercent, and the edit sends only tolerancePercent — supply tolerancePercent explicitly so the tolerance on the deployed rules is not cleared.", *stored.Tolerance))
+	}
 	return merged, changed, nil
 }
 
@@ -333,7 +339,7 @@ func preview(name string, merged *TemplateDefinition, changed []string, affected
 			ChangedFields:     changed,
 			AffectedRules:     affected,
 			AffectedRuleCount: len(affected),
-			Warnings:          warnings(changed, len(affected)),
+			Warnings:          append(warnings(changed, len(affected)), unreadFieldWarnings(merged)...),
 		},
 		Guidance: "Show the user the affected rules and every warning. To keep a rule out of the change, unlink it first with remove_data_quality_rule_template_link. Then call again with the same inputs and confirm=true.",
 	}
@@ -348,6 +354,20 @@ func warnings(changed []string, affected int) []string {
 	}
 	if slices.Contains(changed, "name") {
 		list = append(list, "The template is renamed: later calls must use the new name.")
+	}
+	return list
+}
+
+// unreadFieldWarnings flags optional fields the template read back without. The
+// PUT is a full replacement, so it sends none for them and the service default
+// applies to the template and every deployed rule.
+func unreadFieldWarnings(merged *TemplateDefinition) []string {
+	var list []string
+	if merged.Weight == nil {
+		list = append(list, "The template as read has no weight and none was supplied, so the edit sends none and the service's default weight applies to every deployed rule. Supply weight to set it explicitly.")
+	}
+	if merged.BusinessRuleAssetIDs == nil {
+		list = append(list, "The template as read has no Business Rule links and none were supplied, so the edit sends none. Supply businessRules if the template should stay linked.")
 	}
 	return list
 }

@@ -55,6 +55,9 @@ const (
 	FateDeleted    = "deleted"
 	FateStandalone = "standalone"
 	FateNotDone    = "not_detached"
+	// FateUnlinked means the service reported the rule was already not linked
+	// to the template, so the delete cannot affect it.
+	FateUnlinked = "already_unlinked"
 )
 
 // Input is the tool's typed input.
@@ -78,7 +81,7 @@ type RuleFate struct {
 	JobName    string `json:"jobName"`
 	RuleName   string `json:"ruleName"`
 	ColumnName string `json:"columnName,omitempty"`
-	Fate       string `json:"fate" jsonschema:"'deleted' (the rule and its run history are removed), 'standalone' (the rule is kept, no longer linked to any template) or 'not_detached' (unlinking failed; the rule is unchanged)."`
+	Fate       string `json:"fate" jsonschema:"'deleted' (the rule and its run history are removed), 'standalone' (the rule is kept, no longer linked to any template), 'already_unlinked' (the service reports the rule was no longer linked, so the delete does not affect it) or 'not_detached' (unlinking failed; the rule is unchanged)."`
 	Reason     string `json:"reason,omitempty" jsonschema:"Why a rule was not detached."`
 }
 
@@ -276,26 +279,24 @@ func deleteTemplate(ctx context.Context, collibraClient *http.Client, template *
 }
 
 // detachAll unlinks every rule, recording failures in place, and returns how
-// many failed.
+// many failed. A rule the service reports as already unlinked does not block
+// the delete: the template no longer reaches it.
 func detachAll(ctx context.Context, collibraClient *http.Client, name string, results []RuleFate) int {
 	failed := 0
 	for i := range results {
 		err := clients.DetachDQRuleFromTemplate(ctx, collibraClient, name, results[i].JobName, results[i].RuleName)
-		if err == nil {
-			continue
+		switch {
+		case err == nil:
+		case errors.Is(err, clients.ErrDQRuleNotFromTemplate):
+			results[i].Fate = FateUnlinked
+			results[i].Reason = "the data quality service reports the rule is no longer linked to this template"
+		default:
+			failed++
+			results[i].Fate = FateNotDone
+			results[i].Reason = dqtemplate.SafeErr(err)
 		}
-		failed++
-		results[i].Fate = FateNotDone
-		results[i].Reason = detachReason(err)
 	}
 	return failed
-}
-
-func detachReason(err error) string {
-	if errors.Is(err, clients.ErrDQRuleNotFromTemplate) {
-		return "the data quality service reports the rule is no longer linked to this template"
-	}
-	return dqtemplate.SafeErr(err)
 }
 
 func invalid(message string) *Output {

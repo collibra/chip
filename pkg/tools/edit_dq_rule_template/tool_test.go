@@ -202,3 +202,39 @@ func TestEdit_NoChangeIsValidationError(t *testing.T) {
 		t.Fatalf("status = %q, want validation_error for a no-op edit", out.Status)
 	}
 }
+
+const countToleranceJSON = `{
+  "id": "6f1c2a9e-0000-4000-8000-000000000002",
+  "ruleTemplateName": "valid_email",
+  "description": "Fails rows whose value is not a well-formed email address.",
+  "sql": "SELECT * FROM {{dq-jobname}} WHERE NOT REGEXP_LIKE({{column}}, '^[^@]+@[^@]+$')",
+  "dialect": "snowflake",
+  "dimensions": ["Validity"],
+  "tolerance": 5,
+  "isSystem": false,
+  "deployedRuleCount": 2
+}`
+
+func TestEdit_CountToleranceWithoutPercentIsNotSilentlyCleared(t *testing.T) {
+	s := templateServer(t, countToleranceJSON)
+
+	out, _ := tool.NewTool(s.Client).Handler(t.Context(), tool.Input{Name: "valid_email", Description: "Renamed description.", Confirm: true})
+	if out.Status != tool.StatusValidationError || !strings.Contains(out.Message, "tolerancePercent") {
+		t.Fatalf("status = %q message = %q, want a validation error asking for tolerancePercent", out.Status, out.Message)
+	}
+	if got := len(s.Requests(http.MethodPut, "/rest/dq/1.0/ruleTemplates/valid_email")); got != 0 {
+		t.Fatalf("PUT sent %d times, want 0", got)
+	}
+}
+
+func TestEdit_CountToleranceWithExplicitPercentProceeds(t *testing.T) {
+	s := templateServer(t, countToleranceJSON)
+
+	out, _ := tool.NewTool(s.Client).Handler(t.Context(), tool.Input{Name: "valid_email", Description: "Renamed description.", TolerancePercent: ptr(1.0)})
+	if out.Status != tool.StatusPreview {
+		t.Fatalf("status = %q (%s), want preview", out.Status, out.Message)
+	}
+	if !strings.Contains(strings.Join(out.Preview.Warnings, " "), "no weight") {
+		t.Errorf("warnings = %v, want a note that the template read back no weight", out.Preview.Warnings)
+	}
+}

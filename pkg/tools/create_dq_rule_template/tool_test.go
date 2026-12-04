@@ -238,3 +238,19 @@ func TestCreate_Validation(t *testing.T) {
 		})
 	}
 }
+
+func TestCreate_UnknownBusinessRuleUUIDIsRefused(t *testing.T) {
+	s := businessRuleServer(t)
+	s.Respond("GET /rest/2.0/assets/{id}", http.StatusNotFound, `{"statusCode":404,"titleMessage":"Asset not found"}`)
+	input := validInput()
+	input.BusinessRules = []string{"7a7a7a7a-0000-4000-8000-0000000000ff"}
+	input.Confirm = true
+
+	out, _ := tool.NewTool(s.Client).Handler(t.Context(), input)
+	if out.Status != tool.StatusRefused || !strings.Contains(out.Message, "no asset has the UUID 7a7a7a7a-0000-4000-8000-0000000000ff") {
+		t.Fatalf("status = %q message = %q", out.Status, out.Message)
+	}
+	if len(s.Writes()) != 0 {
+		t.Fatalf("refusal sent writes: %+v", s.Writes())
+	}
+}

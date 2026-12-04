@@ -1,6 +1,7 @@
 package delete_dq_rule_template_test
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -182,5 +183,33 @@ func TestDelete_InvalidMode(t *testing.T) {
 	out, _ := tool.NewTool(s.Client).Handler(t.Context(), tool.Input{Name: "valid_email", DeployedRules: "cascade"})
 	if out.Status != tool.StatusValidationError {
 		t.Fatalf("status = %q, want validation_error", out.Status)
+	}
+}
+
+func TestDelete_KeepIsNotBlockedByAnAlreadyUnlinkedRule(t *testing.T) {
+	s := testutil.NewRecordingServer(t)
+	s.Respond("GET /rest/dq/1.0/ruleTemplates/{name}", http.StatusOK, validEmailJSON)
+	s.Respond("GET /rest/dq/1.0/ruleTemplates/{name}/deployments", http.StatusOK, deploymentsJSON)
+	s.Handle("POST /rest/dq/1.0/ruleTemplates/{name}/detach", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), `"valid_email_email"`) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"message":"Rule is not from template","code":"RULE_NOT_FROM_TEMPLATE"}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	s.Respond("DELETE /rest/dq/1.0/ruleTemplates/{name}", http.StatusNoContent, "")
+
+	out, _ := tool.NewTool(s.Client).Handler(t.Context(), tool.Input{Name: "valid_email", DeployedRules: "keep", Confirm: true})
+	deletes := s.Requests(http.MethodDelete, templatePath)
+	if len(deletes) != 1 || deletes[0].Query != "deleteDeployments=false" {
+		t.Fatalf("deletes = %+v, want one with deleteDeployments=false", deletes)
+	}
+	if out.Status != tool.StatusSuccess || !out.TemplateDeleted {
+		t.Fatalf("status = %q deleted = %v (%s)", out.Status, out.TemplateDeleted, out.Message)
+	}
+	if out.Rules[0].Fate != tool.FateUnlinked || out.Rules[1].Fate != tool.FateStandalone {
+		t.Errorf("rules = %+v, want already_unlinked then standalone", out.Rules)
 	}
 }
