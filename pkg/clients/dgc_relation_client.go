@@ -46,7 +46,7 @@ type RelationAsset struct {
 
 type AttributesQueryParams struct {
 	AssetID         string `url:"assetId,omitempty"`
-	AttributeTypeID string `url:"attributeTypeId,omitempty"`
+	AttributeTypeID string `url:"typeIds,omitempty"`
 }
 
 type AttributesResponse struct {
@@ -59,6 +59,21 @@ type AttributesResponse struct {
 type AttributeResult struct {
 	ID    string `json:"id"`
 	Value string `json:"value"`
+}
+
+// UnmarshalJSON accepts a numeric or boolean `value`: see scalarString.
+func (a *AttributeResult) UnmarshalJSON(data []byte) error {
+	type alias AttributeResult
+	aux := struct {
+		*alias
+		Value json.RawMessage `json:"value"`
+	}{alias: (*alias)(a)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	value, err := scalarString(aux.Value)
+	a.Value = value
+	return err
 }
 
 type ConnectedAsset struct {
@@ -185,7 +200,7 @@ func FindColumnsForDataAttribute(ctx context.Context, client *http.Client, dataA
 func FetchDescription(ctx context.Context, client *http.Client, assetID string) string {
 	resp, err := GetAssetAttributes(ctx, client, assetID, DefinitionAttributeTypeID)
 	if err != nil {
-		slog.InfoContext(ctx, fmt.Sprintf("Failed to fetch description for asset %s: %v", assetID, err))
+		slog.WarnContext(ctx, fmt.Sprintf("Failed to fetch description for asset %s: %v", assetID, err))
 		return "No description available."
 	}
 	if len(resp.Results) > 0 && resp.Results[0].Value != "" {

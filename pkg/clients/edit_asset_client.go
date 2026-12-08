@@ -56,13 +56,7 @@ type EditAssetAttributeInstance struct {
 	Value string                     `json:"value"`
 }
 
-// UnmarshalJSON tolerates `value` fields returned as JSON numbers, booleans,
-// or null. Collibra emits the field with whatever underlying type the
-// attribute kind dictates (NumericAttributeType -> number,
-// BooleanAttributeType -> bool, etc.), so a strict string decode fails when
-// an asset has any non-string attribute. We stringify any scalar and treat
-// null as the empty string; consumers only need a printable representation
-// for diffs and error messages.
+// UnmarshalJSON accepts a numeric or boolean `value`: see scalarString.
 func (a *EditAssetAttributeInstance) UnmarshalJSON(data []byte) error {
 	type alias EditAssetAttributeInstance
 	aux := struct {
@@ -72,20 +66,26 @@ func (a *EditAssetAttributeInstance) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
+	value, err := scalarString(aux.Value)
+	a.Value = value
+	return err
+}
+
+// scalarString reads an attribute's `value` as text. Collibra sends it with the
+// JSON type of the attribute kind (a number for a numeric attribute, a bool for
+// a boolean one), so a plain string decode fails on any asset that has one.
+// Numbers and booleans keep their JSON literal; null becomes "".
+func scalarString(raw json.RawMessage) (string, error) {
 	switch {
-	case len(aux.Value) == 0, string(aux.Value) == "null":
-		a.Value = ""
-	case aux.Value[0] == '"':
+	case len(raw) == 0, string(raw) == "null":
+		return "", nil
+	case raw[0] == '"':
 		var s string
-		if err := json.Unmarshal(aux.Value, &s); err != nil {
-			return err
-		}
-		a.Value = s
+		err := json.Unmarshal(raw, &s)
+		return s, err
 	default:
-		// Number, bool, or other primitive — keep the raw JSON literal.
-		a.Value = string(aux.Value)
+		return string(raw), nil
 	}
-	return nil
 }
 
 // EditAssetAttributeTypeRef is a reference to an attribute type on an instance.
