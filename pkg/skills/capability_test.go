@@ -21,6 +21,7 @@ var capabilityFreeSkills = []string{
 	"collibra/asset-create",
 	"collibra/asset-edit",
 	"collibra/context",
+	"collibra/data-access",
 	"collibra/data-product-create",
 	"collibra/discovery",
 	"collibra/index",
