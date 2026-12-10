@@ -134,3 +134,171 @@ func TestIsAllowedDqFilterOperator(t *testing.T) {
 		}
 	}
 }
+
+func identifierQuery(t *testing.T, dialect, name string) string {
+	t.Helper()
+	return BuildDqSourceQuery(DqSourceQueryInput{
+		DatabaseProduct: dialect,
+		SchemaName:      name,
+		TableName:       name,
+		SelectedColumns: []string{name},
+		FilterColumn:    name,
+		FilterOperator:  "=",
+		FilterValue:     "x",
+	})
+}
+
+func TestBuildDqSourceQueryDoublesClosingDelimiter(t *testing.T) {
+	cases := []struct {
+		dialect string
+		name    string
+		quoted  string
+	}{
+		{"SNOWFLAKE", "a\"b", "\"a\"\"b\""},
+		{"ORACLE", "a\"b\"c", "\"a\"\"b\"\"c\""},
+		{"ATHENA", "a\"\"b", "\"a\"\"\"\"b\""},
+		{"POSTGRES", "a\"b", "\"a\"\"b\""},
+		{"POSTGRES", "id\", other", "\"id\"\", other\""},
+		{"POSTGRES", "a\"b\"c", "\"a\"\"b\"\"c\""},
+		{"POSTGRES", "a\"\"b", "\"a\"\"\"\"b\""},
+		{"POSTGRES", "a`b", "\"a`b\""},
+		{"REDSHIFT", "a\"b", "\"a\"\"b\""},
+		{"DENODO", "id\", other", "\"id\"\", other\""},
+		{"SAP", "a\"\"b", "\"a\"\"\"\"b\""},
+		{"HIVE", "a`b", "`a``b`"},
+		{"HIVE", "a`b`c", "`a``b``c`"},
+		{"HIVE", "a\"b", "`a\"b`"},
+		{"DATABRICKS", "a`b", "`a``b`"},
+		{"DATABRICKS", "id`, other", "`id``, other`"},
+		{"DATABRICKS", "a``b", "`a````b`"},
+		{"SQLSERVER", "a]b", "[a]]b]"},
+		{"SQLSERVER", "id], other", "[id]], other]"},
+		{"AZURESYNAPSE", "a]b]c", "[a]]b]]c]"},
+		{"SYBASE", "a]]b", "[a]]]]b]"},
+		{"SYBASE", "a\"b", "[a\"b]"},
+	}
+	for _, c := range cases {
+		t.Run(c.dialect+"/"+c.name, func(t *testing.T) {
+			want := "SELECT " + c.quoted + " FROM " + c.quoted + "." + c.quoted + " WHERE " + c.quoted + " = 'x'"
+			if got := identifierQuery(t, c.dialect, c.name); got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+func TestBuildDqSourceQueryKeepsPlainNamesBare(t *testing.T) {
+	for _, dialect := range []string{"MYSQL", "DB2", "TRINO", "TERADATA", "", "UNKNOWN"} {
+		t.Run(dialect, func(t *testing.T) {
+			want := "SELECT Col_1 FROM Sch_1.Tbl_1 WHERE Col_1 = 'x'"
+			got := BuildDqSourceQuery(DqSourceQueryInput{
+				DatabaseProduct: dialect, SchemaName: "Sch_1", TableName: "Tbl_1", SelectedColumns: []string{"Col_1"},
+				FilterColumn: "Col_1", FilterOperator: "=", FilterValue: "x",
+			})
+			if got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+	got := BuildDqSourceQuery(DqSourceQueryInput{
+		DatabaseProduct: "BIGQUERY", SchemaName: "ds_1", TableName: "evt", SelectedColumns: []string{"Col_1"},
+		FilterColumn: "Col_1", FilterOperator: "=", FilterValue: "x",
+	})
+	if want := "SELECT Col_1 FROM `ds_1.evt` WHERE Col_1 = 'x'"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestBuildDqSourceQueryQuotesUnsafeNames(t *testing.T) {
+	cases := []struct {
+		dialect string
+		name    string
+		quoted  string
+	}{
+		{"MYSQL", "order date", "`order date`"},
+		{"MYSQL", "a`b", "`a``b`"},
+		{"MYSQL", "a`b`c", "`a``b``c`"},
+		{"MYSQL", "a``b", "`a````b`"},
+		{"MYSQL", "a\"b", "`a\"b`"},
+		{"MYSQL", "1abc", "`1abc`"},
+		{"DB2", "order date", "\"order date\""},
+		{"DB2", "a\"b", "\"a\"\"b\""},
+		{"TRINO", "a\"b\"c", "\"a\"\"b\"\"c\""},
+		{"TERADATA", "a\"\"b", "\"a\"\"\"\"b\""},
+		{"TERADATA", "a`b", "\"a`b\""},
+		{"UNKNOWN", "id\", other", "\"id\"\", other\""},
+		{"UNKNOWN", "order date", "\"order date\""},
+	}
+	for _, c := range cases {
+		t.Run(c.dialect+"/"+c.name, func(t *testing.T) {
+			want := "SELECT " + c.quoted + " FROM " + c.quoted + "." + c.quoted + " WHERE " + c.quoted + " = 'x'"
+			if got := identifierQuery(t, c.dialect, c.name); got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+func TestBuildDqSourceQueryBigQueryEscapesWithBackslash(t *testing.T) {
+	cases := []struct {
+		name       string
+		schema     string
+		table      string
+		column     string
+		wantColumn string
+		wantFrom   string
+	}{
+		{"backtick", "a`b", "c`d", "e`f", "`e\\`f`", "`a\\`b.c\\`d`"},
+		{"backslash", "a\\b", "c\\d", "e\\f", "`e\\\\f`", "`a\\\\b.c\\\\d`"},
+		{"both", "a\\`b", "c`\\d", "e\\`f", "`e\\\\\\`f`", "`a\\\\\\`b.c\\`\\\\d`"},
+		{"space", "my ds", "my tbl", "order date", "`order date`", "`my ds.my tbl`"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := BuildDqSourceQuery(DqSourceQueryInput{
+				DatabaseProduct: "BIGQUERY", SchemaName: c.schema, TableName: c.table, SelectedColumns: []string{c.column},
+			})
+			if want := "SELECT " + c.wantColumn + " FROM " + c.wantFrom; got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+func TestBuildDqSourceQueryPostgresKeepsSpacedColumnAsOneIdentifier(t *testing.T) {
+	got := BuildDqSourceQuery(DqSourceQueryInput{
+		DatabaseProduct: "POSTGRES", SchemaName: "sales", TableName: "customers", SelectedColumns: []string{"order date"},
+	})
+	if want := "SELECT \"order date\" FROM \"sales\".\"customers\""; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestValidateDqIdentifier(t *testing.T) {
+	cases := []struct {
+		name    string
+		value   string
+		wantErr string
+	}{
+		{"plain", "order date", ""},
+		{"quotes", "a\"b`c]d", ""},
+		{"empty", "", ""},
+		{"max length", strings.Repeat("a", 255), ""},
+		{"too long", strings.Repeat("a", 256), "tableName is longer than 255 characters"},
+		{"newline", "a\nb", "tableName contains a control character"},
+		{"tab", "a\tb", "tableName contains a control character"},
+		{"nul", "a\x00b", "tableName contains a control character"},
+		{"delete", "a\x7fb", "tableName contains a control character"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := ValidateDqIdentifier("tableName", c.value)
+			switch {
+			case c.wantErr == "" && err != nil:
+				t.Errorf("unexpected error: %v", err)
+			case c.wantErr != "" && (err == nil || err.Error() != c.wantErr):
+				t.Errorf("got %v, want %q", err, c.wantErr)
+			}
+		})
+	}
+}
