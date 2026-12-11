@@ -29,14 +29,16 @@ shipped in the same deploy. A setting that names a missing file stops the agent.
 | Locally, or from a notebook | `<project>/collibra-guardian/bundle.zip` | `policy_bundle = "collibra-guardian/bundle.zip"` in `collibra-guardian.toml` (the path is relative to the folder the agent starts from) |
 | Databricks App | `<project>/collibra-guardian/bundle.zip` | Unzipped into `policy/` in the App's source folder (Apps unzip every zip on deploy, so ship the folder, not the zip), and `COLLIBRA_GUARDIAN_POLICY_BUNDLE=policy` in `app.yaml`'s environment |
 | Model Serving | `<project>/collibra-guardian/bundle.zip` | Copied into the model's `code_paths`, with the path built from the entry module's `__file__`, because the model's working folder isn't its code folder. A wrong path fails quietly: every action is allowed |
+| A container, Kubernetes or another platform | `<project>/collibra-guardian/bundle.zip` | `policy_bundle = "collibra-guardian/bundle.zip"` in `collibra-guardian.toml`, with both shipped in the image or the deployed folder |
 | Deployed by a pipeline from git | `<project>/collibra-guardian/bundle.zip` | Where the pipeline packages files, as the customer or their developer says, with the setting for the platform it deploys to |
 | Nobody knows | `<project>/collibra-guardian/bundle.zip` | No setting: the hand-off note says where it goes for each platform |
 
-If the setting already names this path (an update), only the file is replaced; nothing else changes.
+If the setting already names this path (an update), only the file is replaced; nothing else changes, except adding `url` and `username` below when they are missing.
 
-Show the change: the full path the file is downloaded to, where it is placed for the platform, and the exact line added
-to the settings. Then ask: "Shall I download the rules file to `<full path>`, check it, and add the setting that points
-to it? I'll change nothing until you say yes."
+**An agent that sends its activity** (`sends` in the state file) also gets, in the same change, where to send it: `references/sending-activity.md` section 3. If the state file has no `activity` and you now know where the agent runs, decide it there first.
+
+Show the change: the full path the file is downloaded to, where it is placed for the platform, and the exact lines added
+to the settings (with `url` and `username` for an agent that sends its activity). Then ask: "Shall I download the rules file to `<full path>`, check it, and add the settings shown? I'll change nothing until you say yes."
 
 ## Step 3: Download and check
 
@@ -75,7 +77,10 @@ Write the rules file id to the state file. Tell the customer the full path where
 | Locally, or from a notebook | Restart the agent's process |
 | Databricks App | Upload the App's source with the new `policy/` folder and settings, then `databricks apps deploy`. A few minutes |
 | Model Serving | Log and register a new model version with the file in `code_paths` then deploy it to the endpoint with `COLLIBRA_GUARDIAN_ENFORCEMENT_MODE` set to the chosen mode and an MLflow experiment set (step 1 put both in the deploy script; without one, give them as part of these steps). Up to half an hour. This makes a new model version; don't send a new scan only because of it |
+| A container, Kubernetes or another platform | Build and deploy it the way the customer usually does, with the changed files |
 | A pipeline | Commit the changed files; the pipeline deploys |
+
+For an agent that sends its activity, add the password step from `references/sending-activity.md` section 4 before the deploy steps.
 
 Before giving commands for the platform's command-line tool, follow `shared/platform-prerequisites.md`: check the tool, offer to install it only if it's missing, have the customer sign in and choose the profile. Give the exact commands with the chosen profile. The customer runs them (in Claude Code, typing `! <command>` runs it in the session). Without the tool, give the steps in the platform's web interface, or put them in the hand-off note for whoever deploys.
 
@@ -92,6 +97,7 @@ Write it to `<project>/collibra-guardian/handoff.md` after the customer agrees (
 - what changed in the project and which files to ship;
 - where the rules file goes and which setting names it, for a Databricks App, for Model Serving and for a pipeline (the table in step 3);
 - how to change what Guardian does when a rule is broken (`enforcement_mode`, `monitor` or `enforce`);
+- how Collibra gets the agent's activity: on Databricks, Collibra reads it through Collibra Edge. Anywhere else, the agent sends it, which needs a Guardian SDK that can send, `url` (the Collibra address, from the agent's link), `username` (a Collibra user made for the agent), `send_payloads` (whether to send the conversation behind a flagged action), and the password in `COLLIBRA_GUARDIAN_PASSWORD` as a secret, never in a file;
 - for a customer with no code: how to prepare the agent (step 1) and that the scan is needed;
 - the agent's link in Collibra, and that saying "continue setting up Guardian" in their own session picks up from the state file.
 

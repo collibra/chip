@@ -34,6 +34,7 @@ These are not covered, or are covered differently, in the documentation today. K
 - Scanning the agent isn't documented; the documentation says only that Guardian must recognise the agent.
 - The "Allow collecting payloads" option isn't described.
 - Connecting Collibra to the agent's activity in Databricks isn't documented. Use the setting-up page as the nearest topic.
+- Sending the agent's activity to Collibra from the SDK (`url`, `username`, `COLLIBRA_GUARDIAN_PASSWORD`, `send_payloads`) isn't documented yet. Follow this skill's own steps.
 - Collibra's documentation doesn't describe Databricks Apps or Model Serving yet (it points managed platforms to the install-once way). Both are supported: follow this skill's own steps for them, and never tell the customer they aren't supported.
 - No permission is named for Apply latest rules.
 - The documentation says applying the rules needs an AI use case linked to the agent; it doesn't. The use case stays optional.

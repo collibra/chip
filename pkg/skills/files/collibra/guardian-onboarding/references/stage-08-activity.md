@@ -1,12 +1,18 @@
 # Stage 08: Guardian sees the agent's activity (step 7 of 8)
 
-Check that Collibra can read the agent's activity, and, after the deploy, that the running agent uses the latest rules file. This step is last on purpose: a missing connection never blocks the rest.
+Check that Collibra gets the agent's activity, and, after the deploy, that the running agent uses the latest rules file. This step is last on purpose: a missing connection never blocks the rest.
 
 **Tools:** `get_agent_guardian_status`; for the optional step 3, `get_agent_rules_report` and a read-only look where the agent's records go.
 
 ## Step 1: Read the connection status
 
-`get_agent_guardian_status` with the AI Agent id. Read `collection.status`, `collection.reason` and `collection.lastCollectedOn`. If the block is missing (an older Collibra), say this part couldn't be checked.
+`get_agent_guardian_status` with the AI Agent id. Read `collection.status`, `collection.reason` and `collection.lastCollectedOn`. Then by `activity` in the state file (missing counts as `unknown`):
+
+- `sends` or `sends-needs-sdk`: `references/sending-activity.md` section 5.
+- `unknown`: ask once: "Does your agent run on Databricks?" Yes: record `reads` and use the table below. No: record `sends` and run `references/sending-activity.md` from section 1, then section 5.
+- `reads`: the table below.
+
+**Collibra reads the activity through Collibra Edge** (Databricks). If the block is missing (an older Collibra), say this part couldn't be checked.
 
 | Collection | What it means | Do |
 |---|---|---|
@@ -22,7 +28,7 @@ The administrator message: "Collibra isn't connected to your Databricks workspac
 
 ## Step 2: After the deploy
 
-The running agent reports which rules file it uses only after it has started with the file and handled a message, and Collibra has read its activity. Say: "Once your agent is deployed and has handled a message, I can check that it uses the new rules, once Collibra has read its activity."
+The running agent reports which rules file it uses only after it has started with the file and handled a message, and Collibra has its activity. Say: "Once your agent is deployed and has handled a message, I can check that it uses the new rules, once Collibra has its activity."
 
 When the customer comes back, or says "continue", read `get_agent_guardian_status` again:
 
@@ -68,6 +74,6 @@ For a ⚠️ on the customer's own contract: offer the `collibra/agent-contract`
 
 Never promise how long Collibra takes to read the activity: it changes. Say only what the status reports (`collection.lastCollectedOn`).
 
-"Step 7 of 8 done: Guardian is reading your agent's activity. Collibra last read it at `<lastCollectedOn, in the customer's time>`. New issues appear on the agent's [Guardian tab](<instance>/asset/<aiAgentId>?tabbar=Guardian)."
+"Step 7 of 8 done: `<Guardian is reading your agent's activity. Collibra last read it | Your agent is sending its activity to Collibra. It last arrived>` at `<lastCollectedOn, in the customer's time>`. New issues appear on the agent's [Guardian tab](<instance>/asset/<aiAgentId>?tabbar=Guardian)."
 
-Exit when activity is being read, or the customer has the administrator's message and knows when to come back.
+Exit when activity is being read or received, or the customer has the administrator's message, or the checklist, and knows when to come back.

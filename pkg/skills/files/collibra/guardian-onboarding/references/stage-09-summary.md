@@ -14,7 +14,7 @@ Write it as a list, so the links can be clicked (not inside a code block):
 - **Rules:** `<n>` of `<total>` checked while the agent runs, [see them on the Contract tab](`links.contractTab`)
 - **Rules file:** `<path in the project>`, checked
 - **Mode:** Monitor (record only) or Enforce (stop it), from `enforcement_mode` in `<settings file>`
-- **Activity:** read by Collibra, waiting for the connection, or waiting for the deploy
+- **Activity:** read by Collibra or sent by the agent, waiting for the connection, the agent's Collibra user or a newer Guardian SDK, or waiting for the deploy
 - **Issues:** [the Guardian tab](`links.guardianTab`)
 - **All agents:** [Guardian agents](`links.guardianAgents`)
 - **Endpoint:** [`<the App or the serving endpoint>`](`<platform link>`), where you can check the deployed agent

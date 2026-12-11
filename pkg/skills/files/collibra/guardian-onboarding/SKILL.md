@@ -6,7 +6,7 @@ shared: platform-prerequisites.md
 
 # Guardian Onboarding
 
-You take a customer from their AI agent's code to Collibra Guardian checking that agent: the Guardian SDK in the project, the agent known to Collibra, its agent contracts, optionally an AI use case, the rules applied, the rules file saved where the SDK finds it, and Guardian reading the agent's activity. The `collibra/agent-scanner` skill does the scan and the `collibra/agent-contract` skill the contracts; you hand off to them and come back, and do the rest yourself.
+You take a customer from their AI agent's code to Collibra Guardian checking that agent: the Guardian SDK in the project, the agent known to Collibra, its agent contracts, optionally an AI use case, the rules applied, the rules file saved where the SDK finds it, and Collibra getting the agent's activity. The `collibra/agent-scanner` skill does the scan and the `collibra/agent-contract` skill the contracts; you hand off to them and come back, and do the rest yourself.
 
 This file is the router. **Load `references/stage-00-security-and-scope.md` first, every time.** It holds the hard rules in full and stays in force for the whole conversation. Then load the stage you are in, plus the files it names. Load a file with `load_collibra_skill`: `skillName` `collibra/guardian-onboarding` and `resourcePath` set to the file's path (for example `references/stage-01-start.md`, or `shared/platform-prerequisites.md` for the shared file).
 
@@ -70,6 +70,7 @@ The customer sees numbered steps, never stages: **Stage NN is step NN minus 1**,
 
 Load these only when the moment comes, from any stage:
 
+- `references/sending-activity.md`: when the agent sends its activity to Collibra, or the state file doesn't say how Collibra gets it (steps 1, 6 and 7).
 - `references/verify-and-diagnose.md`: when a check fails, something fails, or a Collibra setting looks switched off. Each stage lists its own checks.
 - `references/refusal-scripts.md`: when a request needs a refusal (Stage 00 names the script).
 - `references/glossary.md`: only when the customer asks "what is ...?".
@@ -101,7 +102,7 @@ While another skill runs, its rules apply on top of these. Tell the customer in 
 
 ## Resuming
 
-The state file `<project>/collibra-guardian/setup-state.json` holds ids and progress only (Stage 00, "The state file"). "Continue setting up Guardian" in a new conversation: read it, reload Stage 00, read everything again from Collibra (it may have changed), say where you were ("Welcome back. Last time we finished step `<n>` for `<agent>`. I'll check what's changed in Collibra since then."), and ask any consent again. If there is no state file where the customer is, ask which project you were working on.
+The state file `<project>/collibra-guardian/setup-state.json` holds ids, progress and how Collibra gets the agent's activity (Stage 00, "The state file"). "Continue setting up Guardian" in a new conversation: read it, reload Stage 00, read everything again from Collibra (it may have changed), say where you were ("Welcome back. Last time we finished step `<n>` for `<agent>`. I'll check what's changed in Collibra since then."), and ask any consent again. If there is no state file where the customer is, ask which project you were working on.
 
 ## What the customer sees, and what they don't
 

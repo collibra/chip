@@ -15,6 +15,8 @@ Never block on this. Find out, confirm in plain words, ask only if still unsure.
 
 Record what you found: local or notebook, Databricks App, Model Serving, a pipeline, another platform, or unknown.
 
+Then decide how Collibra gets the agent's activity, with `references/sending-activity.md` ("How Collibra gets the activity"), and record it.
+
 ## Step 2: The Guardian SDK files
 
 - **The SDK is already in the project** (Collibra wheels in `vendor/`, or `collibra-sdk` installed in the project's environment): use it and ask nothing about it. Say one line: "Using the Guardian SDK `<version>` already in your project." Take the version from the wheel's name, or from `importlib.metadata.version("collibra-sdk")` run with the project's environment. If the agent is deployed on Databricks, which needs the wheel files, and the project has only the installed package, ask for the folder as below.
@@ -22,6 +24,7 @@ Record what you found: local or notebook, Databricks App, Model Serving, a pipel
 - No files yet: "I need the Guardian SDK files Collibra shared with you to continue. Download them, tell me the folder, and type "continue"." Pause. Install nothing.
 - Read the wheels (in `vendor/`, or in the customer's folder): their names and, from each wheel's metadata, `Requires-Dist` and `Requires-Python`. Never hard-code a version; build everything from what the files say. Expect `collibra_sdk`, `collibra_policy_enforcement` and `collibra_guardian_contract` wheels (`collibra_guardian_auto` only for the install-once way). If a Collibra wheel that another one depends on is missing, stop and say which.
 - Never install from a source archive (`.tar.gz`): installing one can run code. Only `.whl` files.
+- **An agent that sends its activity** (`sends`): check the SDK can send, with `references/sending-activity.md` section 1.
 
 ## Step 3: Python and the agent framework
 
@@ -45,6 +48,8 @@ Header `Mode`: "When Guardian finds your agent about to break a rule, what shoul
 
 Then: "You can change this later by asking me, or in the settings file." Neither is labelled "(default)": the customer chooses. Always write the choice as `enforcement_mode` (`monitor` or `enforce`), because the SDK stops actions when the setting is missing.
 
+For an agent that sends its activity (`sends`), also ask the conversation question in the same form (`references/sending-activity.md` section 2).
+
 ## Step 5: Show the changes
 
 Prepare one diff with every change, and the install command, and show them together:
@@ -54,11 +59,11 @@ Prepare one diff with every change, and the install command, and show them toget
 | `vendor/` (new) | The Collibra wheels needed, copied from the customer's folder, so a deployed agent doesn't need a private package index |
 | `requirements.txt` or `pyproject.toml` | `--find-links ./vendor` and `collibra-sdk[guardian-langchain,guardian-injection,mlflow]` (with uv, a `[tool.uv.sources]` path entry instead). For Model Serving, the wheels go in the model's `code_paths` and `pip_requirements` lists `./code/<wheel>` |
 | The entry module (the module the platform loads) | The lines below, at the very top, before anything imports `create_agent` or `create_deep_agent` |
-| `collibra-guardian.toml` (new, in the folder the agent starts from) | `enforcement_mode = "<monitor or enforce>"`, and `framework_version_policy = "permissive"` only if the customer chose (b) above. **Nothing that names a rules file:** a setting that names a missing file stops the agent. The rules file and its setting are added together in step 6 |
-| `collibra-guardian/setup-state.json` (new) | The progress file: ids only |
+| `collibra-guardian.toml` (new, in the folder the agent starts from) | `enforcement_mode = "<monitor or enforce>"`, `send_payloads = <true or false>` only for `sends`, and `framework_version_policy = "permissive"` only if the customer chose (b) above. **Nothing that names a rules file:** a setting that names a missing file stops the agent. The rules file and its setting are added together in step 6 |
+| `collibra-guardian/setup-state.json` (new) | The progress file: ids, progress and `activity` |
 | Databricks App on `requirements.txt` | `pyproject.toml` (new) with `requires-python = ">=3.12"`, `uv.lock` (new), `requirements.txt` removed, as in step 3, because Databricks runs pip Apps on Python 3.11 |
-| Databricks App | `COLLIBRA_GUARDIAN_ENFORCEMENT_MODE` and the trace variables (`MLFLOW_TRACKING_URI=databricks`, `MLFLOW_EXPERIMENT_ID` from the App's experiment resource) in `app.yaml`'s environment, if they aren't there |
-| Model Serving, in the deploy script | `environment_vars={"COLLIBRA_GUARDIAN_ENFORCEMENT_MODE": "<monitor or enforce>"}` in the `agents.deploy(...)` call, because `collibra-guardian.toml` isn't deployed with the model and without the variable the endpoint enforces. `mlflow.set_experiment(...)` before that call, unless the script already sets an experiment: use `/Shared/<agent name>`, so Guardian's decisions have somewhere to go. `agents.deploy` turns on `ENABLE_MLFLOW_TRACING` itself; a script that deploys another way also sets `ENABLE_MLFLOW_TRACING=true`. A pin of `mlflow` below 3.15 moves to 3.15 (the SDK's `mlflow` extra needs it). No deploy script: these go in the deploy steps in step 6, not in a question |
+| Databricks App | `COLLIBRA_GUARDIAN_ENFORCEMENT_MODE` (and `COLLIBRA_GUARDIAN_SEND_PAYLOADS`, for an App that sends its activity) and the trace variables (`MLFLOW_TRACKING_URI=databricks`, `MLFLOW_EXPERIMENT_ID` from the App's experiment resource) in `app.yaml`'s environment, if they aren't there |
+| Model Serving, in the deploy script | `environment_vars={"COLLIBRA_GUARDIAN_ENFORCEMENT_MODE": "<monitor or enforce>"}` in the `agents.deploy(...)` call (plus `COLLIBRA_GUARDIAN_SEND_PAYLOADS` for an endpoint that sends its activity), because `collibra-guardian.toml` isn't deployed with the model and without the variable the endpoint enforces. `mlflow.set_experiment(...)` before that call, unless the script already sets an experiment: use `/Shared/<agent name>`, so Guardian's decisions have somewhere to go. `agents.deploy` turns on `ENABLE_MLFLOW_TRACING` itself; a script that deploys another way also sets `ENABLE_MLFLOW_TRACING=true`. A pin of `mlflow` below 3.15 moves to 3.15 (the SDK's `mlflow` extra needs it). No deploy script: these go in the deploy steps in step 6, not in a question |
 
 The default way to switch Guardian on, which doesn't change the agent's scan:
 
@@ -90,7 +95,8 @@ After the customer's clear yes to that question, for exactly what was shown: mak
 
 - the changes on disk are exactly the diff shown;
 - the packages import in the project's environment (`python -c "import collibra_sdk.guardian.injection"`), without importing the agent;
-- `collibra-guardian.toml` parses (`tomllib`), has `enforcement_mode` as chosen, and names no rules file;
+- `collibra-guardian.toml` parses (`tomllib`), has `enforcement_mode` as chosen (and `send_payloads`, for `sends`), and names no rules file;
+- for `sends`: `python -c "import collibra_sdk.guardian._push"` works with the project's environment (not checked for `sends-needs-sdk`);
 - for a Databricks App: `pyproject.toml` asks for `>=3.12`, `uv lock --check` passes, and no `requirements.txt` is left;
 - the entry module still parses: `compile()` it in memory, never run or import it. So does a changed deploy script, and it sets the mode variable.
 

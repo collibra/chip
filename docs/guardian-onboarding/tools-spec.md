@@ -25,7 +25,7 @@ One answer to "where is this agent in its Guardian setup?".
   - `contracts [{id, name, layer: GLOBAL | SPECIALIZED, activeVersionId}]`, global first, empty when none governs the agent;
   - `compilation {status: NOT_COMPILED | IN_PROGRESS | FAILED | STALE | UP_TO_DATE, staleBecause [CONTRACT_VERSION_CHANGED | GOVERNING_SET_CHANGED | SCAN_CHANGED], latestJob {state, createdOn, failureMessage}, latestBundle {id, version, compiledAt, agentVersionId, agentScanStateId, contractVersionIds}}`;
   - `enforcement {status: NOT_OBSERVED | UP_TO_DATE | STALE, observedBundle}`;
-  - `collection {status: OK | NOT_COLLECTED | FAILING | LAGGING, reason: NO_CONNECTION | SOURCE_NOT_CONNECTED | AGENT_NOT_FOUND, lastCollectedOn}`.
+  - `collection {status: OK | NOT_COLLECTED | FAILING | LAGGING | SILENT, reason: NO_CONNECTION | SOURCE_NOT_CONNECTED | AGENT_NOT_FOUND, lastCollectedOn}`. `SILENT` only for an agent that sends its activity.
   The job's id is left out, as in `apply_latest_rules`. Plus `links`: ready-made links to the agent, its newest version, its Contract and Guardian tabs, each governing
   contract, all contracts and all Guardian agents, built from the connection's Collibra address (absent when the address
   isn't known). The skill takes links from here and from `get_asset_details`' `link`, never building its own.
