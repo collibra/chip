@@ -9,6 +9,7 @@ package create_dq_job
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -23,6 +24,13 @@ const maxOptions = 200
 // pageLimit is the per-request page size for the monitoring/edge list endpoints,
 // which reject limit > 100 with a 400 VALIDATION_ERROR.
 const pageLimit = 100
+
+// maxColumnPages bounds fetchColumns so an endpoint that ignores offset cannot loop forever.
+const maxColumnPages = 100
+
+var errNoColumns = errors.New("columns listing was empty")
+
+var errTooManyColumnPages = errors.New("columns listing exceeded the page cap")
 
 // ConnectionOption is one selectable connection.
 type ConnectionOption struct {
@@ -159,14 +167,24 @@ func discover(ctx context.Context, client *http.Client, input *Input) (conn *cli
 	return conn, jobType, Output{}, false
 }
 
-// fetchColumns lists the resolved table's columns for the preview (so the caller can offer a
-// selectedColumns subset). Advisory: on error it returns nil and the preview omits columns.
-func fetchColumns(ctx context.Context, client *http.Client, conn *clients.DqConnection, input Input) []ColumnInfo {
-	cols, err := clients.ListDqColumns(ctx, client, conn.EdgeSiteID, conn.ConnectionID, input.DataSourceName, input.SchemaName, input.TableName, pageLimit, 0)
-	if err != nil {
-		return nil
+// fetchColumns lists every column of the resolved table, paging until a short page. The preview offers
+// them as a selectedColumns subset and the handler validates column inputs against them. When the page
+// cap is hit it returns the columns collected so far together with errTooManyColumnPages.
+func fetchColumns(ctx context.Context, client *http.Client, conn *clients.DqConnection, input Input) ([]ColumnInfo, error) {
+	var all []clients.DqColumn
+	for offset, pages := 0, 0; ; offset, pages = offset+pageLimit, pages+1 {
+		if pages == maxColumnPages {
+			return toColumnInfos(all), errTooManyColumnPages
+		}
+		page, err := clients.ListDqColumns(ctx, client, conn.EdgeSiteID, conn.ConnectionID, input.DataSourceName, input.SchemaName, input.TableName, pageLimit, offset)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < pageLimit {
+			return toColumnInfos(all), nil
+		}
 	}
-	return toColumnInfos(cols)
 }
 
 // resolveConnection matches the input against connections by UUID or name (case-insensitive).

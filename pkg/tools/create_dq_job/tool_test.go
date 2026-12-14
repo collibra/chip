@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -1191,5 +1192,242 @@ func TestSuccessReturnsJobDetailsLink(t *testing.T) {
 	}
 	if out.JobDetailsLink != "/data-quality/jobs?jobName=sales.transactions" {
 		t.Errorf("expected job details deep link, got %q", out.JobDetailsLink)
+	}
+}
+
+const columnsPath = "/rest/dq/internal/v1/monitoring/edge/site-1/connections/conn-1/columns"
+
+func columnsHandler(names ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		end := min(offset+limit, len(names))
+		results := make([]map[string]any, 0)
+		for i := min(offset, end); i < end; i++ {
+			results = append(results, map[string]any{"name": names[i], "type": "text"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
+	}
+}
+
+func identifierServer(t *testing.T, columns http.HandlerFunc) (*httptest.Server, *int) {
+	t.Helper()
+	creates := 0
+	mux := http.NewServeMux()
+	mux.Handle("/rest/dq/internal/v1/connections", connectionsHandler())
+	mux.HandleFunc(columnsPath, columns)
+	mux.HandleFunc("/rest/dq/1.0/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			creates++
+		}
+		jobsHandler()(w, r)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server, &creates
+}
+
+func TestInvalidIdentifierNeedsInputWithoutCreate(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*tools.Input)
+		field  string
+	}{
+		{"schema control character", func(in *tools.Input) { in.SchemaName = "sa\nles" }, "schemaName"},
+		{"table too long", func(in *tools.Input) { in.TableName = strings.Repeat("t", 256) }, "tableName"},
+		{"column control character", func(in *tools.Input) { in.SelectedColumns = []string{"id", "a\tb"} }, "selectedColumns"},
+		{"filter column control character", func(in *tools.Input) {
+			in.FilterColumn, in.FilterOperator, in.FilterValue = "a\x7fb", "=", "x"
+		}, "filterColumn"},
+		{"time slice column too long", func(in *tools.Input) { in.TimeSliceColumn = strings.Repeat("c", 256) }, "timeSliceColumn"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			server, creates := identifierServer(t, columnsHandler("id"))
+			in := baseInput()
+			in.Confirm = true
+			c.mutate(&in)
+			out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if out.Status != tools.StatusNeedsInput || !strings.HasPrefix(out.Message, c.field+" ") {
+				t.Errorf("expected needs_input naming %s, got %q (%s)", c.field, out.Status, out.Message)
+			}
+			if out.Guidance != "Use exact schema/table/column names from the preview." {
+				t.Errorf("unexpected guidance %q", out.Guidance)
+			}
+			if *creates != 0 {
+				t.Errorf("expected no POST to the jobs endpoint, got %d", *creates)
+			}
+		})
+	}
+}
+
+func TestUnknownColumnNeedsInputWithoutCreate(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*tools.Input)
+		field  string
+		value  string
+	}{
+		{"selected", func(in *tools.Input) { in.SelectedColumns = []string{"order_id", "missing_col"} }, "selectedColumns", "missing_col"},
+		{"filter", func(in *tools.Input) {
+			in.FilterColumn, in.FilterOperator, in.FilterValue = "other, id", "=", "x"
+		}, "filterColumn", "other, id"},
+		{"time slice", func(in *tools.Input) { in.TimeSliceColumn = "a\"b" }, "timeSliceColumn", "a\"b"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			server, creates := identifierServer(t, columnsHandler("order_id", "created_at"))
+			in := baseInput()
+			in.Confirm = true
+			c.mutate(&in)
+			out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if out.Status != tools.StatusNeedsInput || !strings.Contains(out.Message, c.field+" "+strconv.Quote(c.value)) {
+				t.Errorf("expected needs_input naming %s %q, got %q (%s)", c.field, c.value, out.Status, out.Message)
+			}
+			if *creates != 0 {
+				t.Errorf("expected no POST to the jobs endpoint, got %d", *creates)
+			}
+		})
+	}
+}
+
+func TestColumnMatchIgnoresCaseAndWhitespace(t *testing.T) {
+	server, _ := identifierServer(t, columnsHandler("order_id"))
+	in := baseInput()
+	in.SelectedColumns = []string{" ORDER_ID "}
+	in.FilterColumn, in.FilterOperator, in.FilterValue = "Order_Id", "=", "x"
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
+	}
+	if want := `SELECT "order_id" FROM "sales"."transactions" WHERE "order_id" = 'x'`; out.Request.SourceQuery != want {
+		t.Errorf("got  %s\nwant %s", out.Request.SourceQuery, want)
+	}
+}
+
+func TestColumnMatchPrefersExactSpelling(t *testing.T) {
+	server, _ := identifierServer(t, columnsHandler("id", "ID"))
+	in := baseInput()
+	in.SelectedColumns = []string{"id", "ID"}
+	in.FilterColumn, in.FilterOperator, in.FilterValue = "ID", "=", "x"
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
+	}
+	if want := `SELECT "id", "ID" FROM "sales"."transactions" WHERE "ID" = 'x'`; out.Request.SourceQuery != want {
+		t.Errorf("got  %s\nwant %s", out.Request.SourceQuery, want)
+	}
+}
+
+func TestColumnMatchAmbiguousCaseNeedsInput(t *testing.T) {
+	server, creates := identifierServer(t, columnsHandler("id", "ID"))
+	in := baseInput()
+	in.Confirm = true
+	in.SelectedColumns = []string{"Id"}
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusNeedsInput || !strings.Contains(out.Message, "id, ID") {
+		t.Errorf("expected needs_input naming both candidates, got %q (%s)", out.Status, out.Message)
+	}
+	if *creates != 0 {
+		t.Errorf("expected no POST to the jobs endpoint, got %d", *creates)
+	}
+}
+
+func TestConfirmWithoutColumnsDoesNotListColumns(t *testing.T) {
+	listed := 0
+	server, _ := identifierServer(t, func(w http.ResponseWriter, r *http.Request) {
+		listed++
+		columnsHandler("id")(w, r)
+	})
+	in := baseInput()
+	in.Confirm = true
+	if _, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if listed != 0 {
+		t.Errorf("expected no column listing, got %d requests", listed)
+	}
+}
+
+func TestEmptyColumnListingSkipsCheck(t *testing.T) {
+	server, _ := identifierServer(t, columnsHandler())
+	in := baseInput()
+	in.SelectedColumns = []string{"anything"}
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
+	}
+}
+
+func TestColumnsEndpointIgnoringOffsetSkipsCheck(t *testing.T) {
+	full := make([]string, 100)
+	for i := range full {
+		full[i] = "col_" + strconv.Itoa(i)
+	}
+	server, _ := identifierServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		columnsHandler(full...)(w, &http.Request{URL: &url.URL{RawQuery: "limit=100&offset=0"}})
+	})
+	in := baseInput()
+	in.SelectedColumns = []string{"not_listed"}
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
+	}
+	if len(out.Columns) == 0 {
+		t.Errorf("expected the preview to list the columns collected before the page cap")
+	}
+}
+
+func TestColumnBeyondFirstPageAccepted(t *testing.T) {
+	names := make([]string, 101)
+	for i := range names {
+		names[i] = "col_" + strconv.Itoa(i+1)
+	}
+	server, _ := identifierServer(t, columnsHandler(names...))
+	in := baseInput()
+	in.SelectedColumns = []string{"col_101"}
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
+	}
+}
+
+func TestColumnCheckSkippedWhenColumnsRequestFails(t *testing.T) {
+	server, _ := identifierServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	in := baseInput()
+	in.SelectedColumns = []string{"anything"}
+	out, err := tools.NewTool(testutil.NewClient(server)).Handler(t.Context(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != tools.StatusPreview {
+		t.Fatalf("expected preview, got %q (%s)", out.Status, out.Message)
 	}
 }

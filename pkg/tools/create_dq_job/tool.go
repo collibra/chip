@@ -26,6 +26,7 @@ package create_dq_job
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -239,6 +240,8 @@ func NewTool(collibraClient *http.Client) *chip.Tool[Input, Output] {
 	}
 }
 
+const identifierGuidance = "Use exact schema/table/column names from the preview."
+
 func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 	return func(ctx context.Context, input Input) (Output, error) {
 		// Discovery: resolve the data location (connection -> data source -> schema -> table),
@@ -247,6 +250,26 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 		conn, jobType, disco, done := discover(ctx, collibraClient, &input)
 		if done {
 			return disco, nil
+		}
+
+		if out, invalid := validateIdentifiers(input); invalid {
+			return out, nil
+		}
+		// The listing feeds the preview and validates column inputs; a confirmed call that names no
+		// column has no use for it.
+		var columns []ColumnInfo
+		if !input.Confirm || namesColumns(input) {
+			var columnsErr error
+			columns, columnsErr = fetchColumns(ctx, collibraClient, conn, input)
+			if columnsErr == nil && len(columns) == 0 {
+				columnsErr = errNoColumns
+			}
+			if columnsErr != nil {
+				slog.WarnContext(ctx, "Skipping column validation: could not list columns",
+					"connection", conn.ConnectionID, "schema", input.SchemaName, "table", input.TableName, "error", columnsErr)
+			} else if out, unknown := canonicalizeColumns(&input, columns); unknown {
+				return out, nil
+			}
 		}
 
 		// A row filter needs at least a column and an operator (value may be empty for
@@ -515,7 +538,7 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 				UnsupportedOptions: clients.UnsupportedWizardOptions(jobType),
 				// Option catalogs so the caller can offer config choices before confirm (formerly the
 				// prepare_create_data_quality_job `ready` step). Columns are advisory (nil on fetch error).
-				Columns:                 fetchColumns(ctx, collibraClient, conn, input),
+				Columns:                 columns,
 				Monitors:                clients.DqMonitorCatalog(),
 				AdaptiveMonitorSettings: clients.DqAdaptiveMonitorSettings(),
 				Notifications:           clients.DqNotificationCatalog(),
@@ -564,6 +587,95 @@ func handler(collibraClient *http.Client) chip.ToolHandlerFunc[Input, Output] {
 			Message:            msg,
 		}, nil
 	}
+}
+
+// validateIdentifiers rejects location and column names with control characters or excessive length.
+func validateIdentifiers(input Input) (Output, bool) {
+	fields := []struct{ name, value string }{
+		{"schemaName", input.SchemaName},
+		{"tableName", input.TableName},
+		{"filterColumn", input.FilterColumn},
+		{"timeSliceColumn", input.TimeSliceColumn},
+	}
+	for _, c := range input.SelectedColumns {
+		fields = append(fields, struct{ name, value string }{"selectedColumns", c})
+	}
+	for _, f := range fields {
+		if err := clients.ValidateDqIdentifier(f.name, f.value); err != nil {
+			return Output{Status: StatusNeedsInput, Message: err.Error() + ".", Guidance: identifierGuidance}, true
+		}
+	}
+	return Output{}, false
+}
+
+// namesColumns reports whether the caller passed any column that has to exist in the table.
+func namesColumns(input Input) bool {
+	return normalizeColumn(input.FilterColumn) != "" || normalizeColumn(input.TimeSliceColumn) != "" || len(input.SelectedColumns) > 0
+}
+
+// canonicalizeColumns checks filterColumn, timeSliceColumn and selectedColumns against the table's columns
+// and rewrites each match to the listed spelling, since the quoted query resolves names case-sensitively.
+// An exact match wins; otherwise a single case-insensitive match is used, and several are ambiguous.
+func canonicalizeColumns(input *Input, columns []ColumnInfo) (Output, bool) {
+	selected := make([]string, len(input.SelectedColumns))
+	targets := []struct {
+		name string
+		ref  *string
+	}{
+		{"filterColumn", &input.FilterColumn},
+		{"timeSliceColumn", &input.TimeSliceColumn},
+	}
+	for i := range selected {
+		selected[i] = input.SelectedColumns[i]
+		targets = append(targets, struct {
+			name string
+			ref  *string
+		}{"selectedColumns", &selected[i]})
+	}
+	for _, f := range targets {
+		if normalizeColumn(*f.ref) == "" {
+			continue
+		}
+		matches := matchColumn(columns, *f.ref)
+		switch len(matches) {
+		case 0:
+			return Output{
+				Status:   StatusNeedsInput,
+				Message:  fmt.Sprintf("%s %q is not a column of %s.%s.", f.name, *f.ref, input.SchemaName, input.TableName),
+				Guidance: identifierGuidance,
+			}, true
+		case 1:
+			*f.ref = matches[0]
+		default:
+			return Output{
+				Status:   StatusNeedsInput,
+				Message:  fmt.Sprintf("%s %q matches several columns of %s.%s: %s.", f.name, *f.ref, input.SchemaName, input.TableName, strings.Join(matches, ", ")),
+				Guidance: "Pass one of these exact column names.",
+			}, true
+		}
+	}
+	input.SelectedColumns = selected
+	return Output{}, false
+}
+
+// matchColumn returns the column spelled exactly like ref, else every column equal to it ignoring case.
+func matchColumn(columns []ColumnInfo, ref string) []string {
+	ref = strings.TrimSpace(ref)
+	var folded []string
+	for _, c := range columns {
+		if c.Name == ref {
+			return []string{c.Name}
+		}
+		if normalizeColumn(c.Name) == normalizeColumn(ref) {
+			folded = append(folded, c.Name)
+		}
+	}
+	return folded
+}
+
+// normalizeColumn is the comparison key for column names: trimmed and lower-cased.
+func normalizeColumn(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // buildPublicRequest assembles the public JobDefinitionCreateRequest (POST /rest/dq/1.0/jobs). Column

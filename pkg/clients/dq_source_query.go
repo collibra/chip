@@ -2,9 +2,13 @@ package clients
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+var dqBareIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dialect-aware DQ source-query builder — PORTED from the wizard.
@@ -49,7 +53,6 @@ type DqSourceQueryInput struct {
 	FilterOperator      string
 	FilterValue         string
 	TimeSliceColumn     string
-	TimeSliceColumnCast string // optional explicit cast expression
 	TimeSliceColumnType string // optional source type (drives ATHENA/TRINO/ORACLE casts)
 	RunDateFormat       string // "DATE" (default) | "TIMESTAMP"
 	SampleSize          int
@@ -165,10 +168,7 @@ func dqTimeSliceAndRowFilterClause(in DqSourceQueryInput, dialect string) string
 
 // dqTimeSlicePart mirrors the wizard's createTimeSlicePart (per-dialect casts).
 func dqTimeSlicePart(in DqSourceQueryInput, dialect string) string {
-	col := strings.TrimSpace(in.TimeSliceColumnCast)
-	if col == "" {
-		col = dqEscapeIdentifier(dialect, in.TimeSliceColumn)
-	}
+	col := dqEscapeIdentifier(dialect, in.TimeSliceColumn)
 	dflt := fmt.Sprintf("%s >= %s AND %s < %s", col, dqRunIDToken, col, dqRunIDEndToken)
 	ts := strings.ToLower(strings.TrimSpace(in.TimeSliceColumnType))
 	isTimestamp := strings.EqualFold(strings.TrimSpace(in.RunDateFormat), "TIMESTAMP")
@@ -279,16 +279,20 @@ func dqColumnsPart(dialect string, selected []string) string {
 
 // dqFromPart mirrors createFromPart: escaped "schema"."table"; BIGQUERY wraps the whole ref in backticks.
 func dqFromPart(dialect, schema, table string) string {
+	if dialect == "BIGQUERY" {
+		parts := make([]string, 0, 2)
+		if strings.TrimSpace(schema) != "" {
+			parts = append(parts, dqBigQueryEscape(schema))
+		}
+		parts = append(parts, dqBigQueryEscape(table))
+		return "`" + strings.Join(parts, ".") + "`"
+	}
 	parts := make([]string, 0, 2)
 	if s := dqEscapeIdentifier(dialect, schema); strings.TrimSpace(schema) != "" {
 		parts = append(parts, s)
 	}
 	parts = append(parts, dqEscapeIdentifier(dialect, table))
-	from := strings.Join(parts, ".")
-	if dialect == "BIGQUERY" {
-		return "`" + from + "`"
-	}
-	return from
+	return strings.Join(parts, ".")
 }
 
 // dqEscapeIdentifier mirrors escapeColumnName / escapeTableOrSchemaName (enforced) per dialect.
@@ -297,19 +301,46 @@ func dqEscapeIdentifier(dialect, name string) string {
 		return name
 	}
 	switch dialect {
-	case "SNOWFLAKE", "ORACLE", "ATHENA": // '"' quoting; SNOWFLAKE/ORACLE double embedded quotes
-		return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
-	case "POSTGRES", "REDSHIFT", "DENODO", "SAP":
-		return `"` + name + `"`
-	case "HIVE":
-		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
-	case "DATABRICKS":
-		return "`" + name + "`"
-	case "SQLSERVER", "AZURESYNAPSE", "SYBASE": // bracket quoting; escape only the closing bracket
-		return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
-	default: // MYSQL, BIGQUERY, DB2, TRINO, TERADATA, … — unescaped (matches the wizard's default)
+	case "SNOWFLAKE", "ORACLE", "ATHENA", "POSTGRES", "REDSHIFT", "DENODO", "SAP":
+		return dqQuote(`"`, `"`, name)
+	case "HIVE", "DATABRICKS":
+		return dqQuote("`", "`", name)
+	case "SQLSERVER", "AZURESYNAPSE", "SYBASE":
+		return dqQuote("[", "]", name)
+	}
+	if dqBareIdentifier.MatchString(name) {
 		return name
 	}
+	switch dialect {
+	case "BIGQUERY":
+		return "`" + dqBigQueryEscape(name) + "`"
+	case "MYSQL":
+		return dqQuote("`", "`", name)
+	default:
+		return dqQuote(`"`, `"`, name)
+	}
+}
+
+func dqQuote(open, closing, name string) string {
+	return open + strings.ReplaceAll(name, closing, closing+closing) + closing
+}
+
+func dqBigQueryEscape(name string) string {
+	return strings.NewReplacer(`\`, `\\`, "`", "\\`").Replace(name)
+}
+
+const dqMaxIdentifierLength = 255
+
+func ValidateDqIdentifier(field, name string) error {
+	if utf8.RuneCountInString(name) > dqMaxIdentifierLength {
+		return fmt.Errorf("%s is longer than %d characters", field, dqMaxIdentifierLength)
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("%s contains a control character", field)
+		}
+	}
+	return nil
 }
 
 func dqIsDateTimeType(t string) bool {
