@@ -80,7 +80,7 @@ func TestEmbeddedCatalog_agentScannerSkillReferencesResolve(t *testing.T) {
 	if skill == nil {
 		t.Fatal("collibra/agent-scanner not served")
 	}
-	refPath := regexp.MustCompile("references/[a-z0-9-]+\\.md")
+	refPath := regexp.MustCompile(`references/[a-z0-9-]+\.md`)
 	for _, ref := range refPath.FindAllString(skill.Body, -1) {
 		if skill.Resource(ref) == nil {
 			t.Errorf("SKILL.md names %s, which is not a bundled resource (have %v)", ref, skill.ResourcePaths())
