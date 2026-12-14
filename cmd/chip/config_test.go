@@ -93,3 +93,35 @@ func writeConfigFile(t *testing.T, dir, content string) {
 		t.Fatalf("write mcp.yaml: %v", err)
 	}
 }
+
+func TestConfigSources(t *testing.T) {
+	cwd, home, other := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".config", "collibra"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfigFile(t, cwd, "api:\n  url: from-cwd\n")
+	writeConfigFile(t, filepath.Join(home, ".config", "collibra"), "api:\n  url: from-home\n")
+	writeConfigFile(t, other, "api:\n  url: from-flag\n")
+
+	load := func(configPath string) (string, error) {
+		viper.Reset()
+		t.Cleanup(viper.Reset)
+		setConfigSources(configPath)
+		err := viper.ReadInConfig()
+		return viper.GetString("api.url"), err
+	}
+
+	if got, err := load(""); err != nil || got != "from-home" {
+		t.Errorf("default search: got %q, err %v; want from-home", got, err)
+	}
+	if got, err := load(filepath.Join(other, "mcp.yaml")); err != nil || got != "from-flag" {
+		t.Errorf("--config: got %q, err %v; want from-flag", got, err)
+	}
+	if _, err := load(filepath.Join(other, "missing.yaml")); err == nil {
+		t.Error("--config pointing at a missing file should fail instead of falling back")
+	} else if _, notFound := err.(viper.ConfigFileNotFoundError); notFound {
+		t.Errorf("--config missing file reported as not-found, which readConfigFile treats as a soft fallback: %v", err)
+	}
+}

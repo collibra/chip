@@ -12,13 +12,6 @@ import (
 )
 
 func Init() *Config {
-	viper.SetConfigName("mcp")
-	viper.SetConfigType("yaml")
-	viper.AddConfigPath(".")
-	if home, err := os.UserHomeDir(); err == nil {
-		viper.AddConfigPath(filepath.Join(home, ".config", "collibra"))
-	}
-	viper.AddConfigPath("/etc/collibra")
 	viper.SetEnvPrefix("COLLIBRA_MCP")
 	viper.AutomaticEnv()
 
@@ -42,12 +35,30 @@ func Init() *Config {
 		os.Exit(0)
 	}
 
+	setConfigSources(viper.GetString("config"))
 	config := readConfigFile()
 	validateConfigFile(config)
 	return &config
 }
 
+func setConfigSources(configPath string) {
+	viper.SetConfigType("yaml")
+	if configPath != "" {
+		viper.SetConfigFile(configPath)
+		return
+	}
+	viper.SetConfigName("mcp")
+	if home, err := os.UserHomeDir(); err == nil {
+		viper.AddConfigPath(filepath.Join(home, ".config", "collibra"))
+	}
+	viper.AddConfigPath("/etc/collibra")
+}
+
 func initConfigOptions() {
+	pflag.String("config", "", "Path to a YAML config file; when set, the default config locations are not searched (env: COLLIBRA_MCP_CONFIG)")
+	_ = viper.BindEnv("config", "COLLIBRA_MCP_CONFIG")
+	_ = viper.BindPFlag("config", pflag.Lookup("config"))
+
 	pflag.String("api-url", "", "Collibra API URL (env: COLLIBRA_MCP_API_URL)")
 	_ = viper.BindEnv("api.url", "COLLIBRA_MCP_API_URL")
 	_ = viper.BindPFlag("api.url", pflag.Lookup("api-url"))
@@ -146,9 +157,9 @@ EXPERIMENTAL FEATURES:
 CONFIGURATION:
   Configuration can be provided in the following order of precedence: command-line flags (highest), environment variables, or a YAML configuration file (lowest).
   File locations searched in order:
-  - ./mcp.yaml
   - $HOME/.config/collibra/mcp.yaml
   - /etc/collibra/mcp.yaml
+  With --config <path> (or COLLIBRA_MCP_CONFIG), only that file is read and the locations above are not searched.
 
 CONFIGURATION FILE EXAMPLE:
   api:

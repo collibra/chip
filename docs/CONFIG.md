@@ -34,9 +34,10 @@ The server can be configured using the following environment variables:
 
 You can also use a YAML configuration file. The server looks for `mcp.yaml` in the following locations:
 
-1. Current directory (`.`)
-2. `$HOME/.config/collibra/`
-3. `/etc/collibra/`
+1. `$HOME/.config/collibra/`
+2. `/etc/collibra/`
+
+IMPORTANT CHANGE: `mcp.yaml` in the current folder is no longer discovered automatically. To use a different configuration file from the ones above, pass `--config <absolute-path-to-file>` (or set `COLLIBRA_MCP_CONFIG`), using the path of a file you maintain.
 
 ### Example mcp.yaml
 
