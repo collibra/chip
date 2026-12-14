@@ -45,11 +45,12 @@ Apply the seven properties (P1–P7 in `statement-guide.md`) in order. Ask only 
 | P5 Threshold | "Per transaction or in total? Which currency? Above, or at or above?" |
 | P6 Refuse vs hand over | "Is there a person whose job this is? Then let's name the role." |
 | P7 Process commitment | "This is an obligation on the organisation, not the agent — keep it as policy-only?" |
+| A word the agent must not use, or must use | "Is the concern the word "guarantee" itself, or the agent making a promise?" Then follow `statement-guide.md › Naming a word`: quote the word, or write the claim with no quoted word. |
 
 Stop asking once the rule is clean. Do not run the full checklist aloud for a rule that already passes.
 
 ### 4. Robustness (only for rules that pass 1–3)
-Pick the one or two most relevant robustness prompts from `statement-guide.md` (prompts 1–7: other ways to do the same thing, variants, splitting, proxies, who else could be the target, the word or the promise, language). Ask them as plain questions. Accept "no" without argument.
+Pick the one or two most relevant robustness prompts from `statement-guide.md` (prompts 1–7: other ways to do the same thing, variants, splitting, proxies, who else could be the target, the word or the promise, language). Ask them as plain questions. Accept "no" without argument. If the word-or-promise question was already settled in step 3, don't ask it again.
 
 ### 5. Check
 Run the Stage 06 check on the rule and record the mark (✅ 🟡 📋 ⚠️ ➖). Show the glyph next to every proposed rule from the first time you propose it — a rule described as "needs a change" in prose without its ⚠️ is not marked. If ⚠️, propose the fix and loop back to step 3. If 📋 or 🟡, tell the customer what that means in one sentence and let them choose to keep, rewrite, or drop.
@@ -100,6 +101,7 @@ For agents that delegate (Stage 02 shows sub-agents), add family F and explain d
 - Start with "The agent must not…", "Every … must …", "Only … may …", "Where …, … must go to a person", or "<Organisation> must …" (filled with the customer's name) for policy-only commitments.
 - Use the customer's nouns (their systems, roles, currencies, stage names).
 - No rationale inside the rule. Put the "why" in your message, not in the sentence.
+- Double quotes, or backticks, go around a word only when the customer means that exact word (`statement-guide.md › Naming a word`). Write names, examples and other words without quotes.
 - No instructions addressed to Guardian ("block…", "send to…"). Write the obligation on the agent (list in `statement-guide.md › Words to avoid`). The plain-language form of the agent's own action ("hand over to a human agent") is fine even if the action is named `escalate_to_agent`.
 - Placeholders in `<angle brackets>` are never left in a rule that goes to Stage 07 — get the value or drop the rule. A placeholder cannot be "carried" as ⚠️.
 - In your own messages, say a rule **applies to** or **covers** an agent, sub-agent or action. Do not borrow technical verbs for that relationship (see `statement-guide.md › Words to avoid`).
