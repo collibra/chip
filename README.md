@@ -170,6 +170,7 @@ export COLLIBRA_MCP_API_URL="https://your-collibra-instance.com"
 
 - 🔐 **Credentials**: Store sensitive information in environment variables rather than config files
 - 🌐 **Network**: HTTP mode binds to localhost only for security
+- 🎟️ **Caller authentication**: With server-wide credentials in HTTP mode, any local process that can reach the port acts as that account. Set `--generate-http-auth-token` or `--http-auth-token` to require a bearer token (see [CONFIG.md](docs/CONFIG.md))
 - 🔒 **TLS**: Only use `skip-tls-verify: true` for development with self-signed certificates
 - 📁 **File Permissions**: Ensure config files have appropriate permissions when containing credentials
 

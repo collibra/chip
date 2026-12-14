@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 
 	"github.com/collibra/chip/pkg/chip"
 	"github.com/collibra/chip/pkg/skills"
@@ -26,6 +25,10 @@ func main() {
 
 	if config.Api.Username != "" && config.Api.Password != "" {
 		slog.Warn("Using a single basic auth header for all requests is not recommended as it will result in all actions being attributed to the same account. Consider setting an appropriate basic auth header for each request.")
+	}
+
+	if warnsServerWideCredentialsOverHttp(config) {
+		slog.Warn("HTTP mode with server-wide credentials: any local process that can reach the port acts as the configured account, and nothing authenticates the caller. Set generate-http-auth-token or http-auth-token to require a bearer token.")
 	}
 
 	client := newCollibraClient(config)
@@ -61,8 +64,8 @@ func main() {
 
 	if config.Mcp.Mode == "stdio" {
 		runStdioServer(server)
-	} else if strings.HasPrefix(config.Mcp.Mode, "http") {
-		runHttpServer(config.Mcp.Mode, server, config.Mcp.Http.Port)
+	} else if isHttpMode(config.Mcp.Mode) {
+		runHttpServer(config.Mcp.Mode, server, config.Mcp.Http)
 	} else {
 		slog.Error(fmt.Sprintf("Invalid server mode: '%s'", config.Mcp.Mode))
 		os.Exit(1)
@@ -77,7 +80,7 @@ func runStdioServer(server *chip.Server) {
 	}
 }
 
-func runHttpServer(mode string, server *chip.Server, port int) {
+func runHttpServer(mode string, server *chip.Server, httpConfig HttpConfig) {
 	var handler http.Handler
 
 	switch mode {
@@ -98,13 +101,27 @@ func runHttpServer(mode string, server *chip.Server, port int) {
 		os.Exit(1)
 	}
 
+	if authRequired(httpConfig) {
+		token, generated, err := resolveBearerToken(httpConfig)
+		if err != nil {
+			slog.Error(fmt.Sprintf("Failed to generate bearer token: %v", err))
+			os.Exit(1)
+		}
+		if generated {
+			slog.Info(fmt.Sprintf("Bearer token for this run (send as 'Authorization: Bearer <token>'): %s", token))
+		} else {
+			slog.Info("Bearer token required on every HTTP request (send as 'Authorization: Bearer <token>')")
+		}
+		handler = requireBearer(token, handler)
+	}
+
 	httpServer := &http.Server{
-		Addr:    fmt.Sprintf("localhost:%d", port),
+		Addr:    fmt.Sprintf("localhost:%d", httpConfig.Port),
 		Handler: handler,
 	}
 
 	slog.Warn("HTTP server is only listening on localhost for security reasons.")
-	slog.Info(fmt.Sprintf("Listening on localhost:%d", port))
+	slog.Info(fmt.Sprintf("Listening on localhost:%d", httpConfig.Port))
 	if err := httpServer.ListenAndServe(); err != nil {
 		slog.Error(fmt.Sprintf("Failed to start HTTP server: %v", err))
 		os.Exit(1)

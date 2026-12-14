@@ -21,6 +21,8 @@ The server can be configured using the following environment variables:
 ### Optional Variables
 - `COLLIBRA_MCP_MODE` - Server mode: `stdio` (default), `http`, `http-sse`, or `http-streamable`
 - `COLLIBRA_MCP_HTTP_PORT` - HTTP server port (default: 8080, only used in HTTP modes)
+- `COLLIBRA_MCP_HTTP_GENERATE_AUTH_TOKEN` - Generate a bearer token at startup, log it once, and require it on every HTTP request (default: false, only used in HTTP modes with server-wide credentials)
+- `COLLIBRA_MCP_HTTP_AUTH_TOKEN` - Use this bearer token (32+ characters, e.g. `openssl rand -hex 16`) instead of a generated one; set only one of the two
 - `COLLIBRA_MCP_API_SKIP_TLS_VERIFY` - Skip TLS certificate verification (default: false)
 - `COLLIBRA_MCP_API_PROXY` | `HTTP_PROXY` | `HTTPS_PROXY`  - HTTP proxy URL for API requests (e.g., `http://proxy.example.com:8080`)
 - `COLLIBRA_MCP_ENABLED_TOOLS` - Comma-separated list of tool names to enable instead of enabling all tools (cannot be used with `COLLIBRA_MCP_DISABLED_TOOLS`)
@@ -86,6 +88,8 @@ The configuration is organized into two main sections:
 - `mode` - Transport mode (`stdio`, `http`, `http-sse`, or `http-streamable`)
 - `http` section:
   - `port` - HTTP server port number
+  - `generate-auth-token` - optional boolean. Generates a bearer token at startup, logs it once, and requires `Authorization: Bearer <token>` on every HTTP request. Requires server-wide credentials. Defaults to `false`.
+  - `auth-token` - optional bearer token (32+ characters, e.g. `openssl rand -hex 16`) required on every HTTP request, instead of a generated one. Requires server-wide credentials. Set only one of `generate-auth-token` and `auth-token`.
 - `stdio` section: (currently empty, reserved for future stdio-specific settings)
 - `enabled-tools` - optional list of tool names to be enabled instead of enabling all tools.  Cannot be used with `disabled-tools`
 - `disabled-tools` - optional list of tool names to be disabled while enabling remaining tools.  Cannot be used with `enabled-tools`
@@ -104,6 +108,7 @@ Configure credentials at the server level. All API requests will use these crede
 - Set `COLLIBRA_MCP_API_USR` and `COLLIBRA_MCP_API_PWD` environment variables
 - Or configure `username` and `password` in the config file
 - **Warning**: This approach attributes all actions to a single service account
+- **Warning**: Over HTTP, any local process that can reach the port acts as that account and any `Authorization` header sent by clients is ignored. Set `generate-auth-token` or `auth-token` to require a bearer token from callers
 
 ### Client-provided Authentication (Recommended)
 Let MCP clients provide Basic Auth headers with each request:
@@ -250,6 +255,8 @@ All environment variables use the `COLLIBRA_MCP_` prefix. The configuration syst
 - `HTTPS_PROXY` → `api.proxy` 
 - `COLLIBRA_MCP_MODE` → `mcp.mode`
 - `COLLIBRA_MCP_HTTP_PORT` → `mcp.http.port`
+- `COLLIBRA_MCP_HTTP_GENERATE_AUTH_TOKEN` → `mcp.http.generate-auth-token`
+- `COLLIBRA_MCP_HTTP_AUTH_TOKEN` → `mcp.http.auth-token`
 - `COLLIBRA_MCP_ENABLED_TOOLS` → `mcp.enabled-tools`
 - `COLLIBRA_MCP_DISABLED_TOOLS` → `mcp.disabled-tools`
 - `COLLIBRA_MCP_ENABLE_DEBUG_TOOLS` → `mcp.enable-debug-tools`

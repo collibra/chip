@@ -81,6 +81,15 @@ func initConfigOptions() {
 	_ = viper.BindPFlag("mcp.http.port", pflag.Lookup("port"))
 	viper.SetDefault("mcp.http.port", 8080)
 
+	pflag.Bool("generate-http-auth-token", false, "Generate a bearer token at startup, log it once, and require it on every HTTP request (only used in http modes) (env: COLLIBRA_MCP_HTTP_GENERATE_AUTH_TOKEN)")
+	_ = viper.BindEnv("mcp.http.generate-auth-token", "COLLIBRA_MCP_HTTP_GENERATE_AUTH_TOKEN")
+	_ = viper.BindPFlag("mcp.http.generate-auth-token", pflag.Lookup("generate-http-auth-token"))
+	viper.SetDefault("mcp.http.generate-auth-token", false)
+
+	pflag.String("http-auth-token", "", "Bearer token (32+ characters) required on every HTTP request (only used in http modes) (env: COLLIBRA_MCP_HTTP_AUTH_TOKEN)")
+	_ = viper.BindEnv("mcp.http.auth-token", "COLLIBRA_MCP_HTTP_AUTH_TOKEN")
+	_ = viper.BindPFlag("mcp.http.auth-token", pflag.Lookup("http-auth-token"))
+
 	pflag.StringSlice("enabled-tools", []string{}, "Optional comma-separated list of tool names to enable instead of enabling all tools (cannot be used with disabled-tools) (env: COLLIBRA_MCP_ENABLED_TOOLS)")
 	_ = viper.BindEnv("mcp.enabled-tools", "COLLIBRA_MCP_ENABLED_TOOLS")
 	_ = viper.BindPFlag("mcp.enabled-tools", pflag.Lookup("enabled-tools"))
@@ -130,6 +139,8 @@ ENVIRONMENT VARIABLES:
   HTTPS_PROXY                   HTTPS proxy URL (alternative to COLLIBRA_MCP_API_PROXY)
   COLLIBRA_MCP_MODE             Server mode: 'stdio', 'http', 'http-sse', or 'http-streamable' (default: stdio)
   COLLIBRA_MCP_HTTP_PORT        HTTP server port (default: 8080)
+  COLLIBRA_MCP_HTTP_GENERATE_AUTH_TOKEN  Generate a bearer token at startup, log it once, and require it on every HTTP request (default: false)
+  COLLIBRA_MCP_HTTP_AUTH_TOKEN       Bearer token (32+ characters) required on every HTTP request
   COLLIBRA_MCP_ENABLED_TOOLS    Optional comma-separated list of tool names to enable instead of enabling all tools, cannot be used with disabled-tools
   COLLIBRA_MCP_DISABLED_TOOLS   Optional comma-separated list of tool names to disable while enabling the remaining tools, cannot be used with enabled-tools
   COLLIBRA_MCP_ENABLE_DEBUG_TOOLS  Enable debug tools (default: false)
@@ -178,6 +189,11 @@ CONFIGURATION FILE EXAMPLE:
 func validateConfigFile(config Config) {
 	if config.Mcp.Mode != "stdio" && config.Mcp.Mode != "http" && config.Mcp.Mode != "http-sse" && config.Mcp.Mode != "http-streamable" {
 		slog.Error(fmt.Sprintf("Invalid server mode: %s (must be 'stdio', 'http', 'http-sse' or 'http-streamable')", config.Mcp.Mode))
+		os.Exit(1)
+	}
+
+	if msg := tokenConfigError(&config); msg != "" {
+		slog.Error(msg)
 		os.Exit(1)
 	}
 
@@ -237,7 +253,9 @@ type McpConfig struct {
 }
 
 type HttpConfig struct {
-	Port int `mapstructure:"port"`
+	Port              int    `mapstructure:"port"`
+	GenerateAuthToken bool   `mapstructure:"generate-auth-token"`
+	AuthToken         string `mapstructure:"auth-token"`
 }
 
 type StdioConfig struct {

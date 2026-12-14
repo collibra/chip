@@ -696,3 +696,42 @@ func (c *logCapture) Handle(_ context.Context, record slog.Record) error {
 func (c *logCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
 
 func (c *logCapture) WithGroup(string) slog.Handler { return c }
+
+func TestIgnoredAuthorizationIsWarnedOnceWhenServerWideCredentialsAreConfigured(t *testing.T) {
+	logs := captureLogs(t)
+	dgc := newFakeDGC(t, usersByCredential)
+	config := &Config{Api: CollibraApiConfig{Url: dgc.server.URL, Username: "svc", Password: "secret"}}
+	client := &http.Client{Transport: newCollibraTransport(config, chip.NewCollibraClient(http.DefaultTransport))}
+
+	callTool(t, client, http.Header{})
+	callTool(t, client, http.Header{"Authorization": {aliceAuth}})
+	callTool(t, client, http.Header{"Authorization": {bobAuth}})
+
+	if got := logs.levelsOf("Authorization header ignored"); len(got) != 1 || got[0] != slog.LevelWarn {
+		t.Errorf("expected one warning, got %v", got)
+	}
+}
+
+func TestIgnoredAuthorizationIsNotWarnedWithoutServerWideCredentialsOrWithTokenFlag(t *testing.T) {
+	tests := map[string]*Config{
+		"per-request credentials": {},
+		"token flag carries the token": {
+			Api: CollibraApiConfig{Username: "svc", Password: "secret"},
+			Mcp: McpConfig{Http: HttpConfig{GenerateAuthToken: true}},
+		},
+	}
+	for name, config := range tests {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			dgc := newFakeDGC(t, usersByCredential)
+			config.Api.Url = dgc.server.URL
+			client := &http.Client{Transport: newCollibraTransport(config, chip.NewCollibraClient(http.DefaultTransport))}
+
+			callTool(t, client, http.Header{"Authorization": {aliceAuth}})
+
+			if got := logs.levelsOf("Authorization header ignored"); len(got) != 0 {
+				t.Errorf("expected no warning, got %v", got)
+			}
+		})
+	}
+}

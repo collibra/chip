@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"sync"
 	"time"
 
 	"github.com/collibra/chip/pkg/chip"
@@ -20,6 +21,8 @@ type collibraClient struct {
 	config  *Config
 	next    http.RoundTripper
 	userIDs *userIDResolver
+
+	ignoredAuthorizationWarned sync.Once
 }
 
 func newCollibraClient(config *Config) *http.Client {
@@ -75,6 +78,9 @@ func (c *collibraClient) RoundTrip(request *http.Request) (*http.Response, error
 	}
 	if c.config.Api.Username != "" && c.config.Api.Password != "" {
 		reqClone.SetBasicAuth(c.config.Api.Username, c.config.Api.Password)
+		if !authRequired(c.config.Mcp.Http) && hasAuthorizationHeader(toolRequest) {
+			c.ignoredAuthorizationWarned.Do(func() { slog.Warn(ignoredAuthorizationWarning) })
+		}
 	} else {
 		copyHeader(toolRequest, reqClone, "Authorization")
 	}
@@ -101,6 +107,11 @@ func generateTraceParent() string {
 	_, _ = rand.Read(spanID)
 
 	return fmt.Sprintf("00-%x-%x-01", traceID, spanID)
+}
+
+func hasAuthorizationHeader(toolRequest *mcp.CallToolRequest) bool {
+	extra := toolRequest.GetExtra()
+	return extra != nil && len(extra.Header["Authorization"]) > 0
 }
 
 func copyHeader(toolRequest *mcp.CallToolRequest, httpRequest *http.Request, header string) {
