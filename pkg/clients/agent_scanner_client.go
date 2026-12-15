@@ -76,7 +76,7 @@ func CreateAgentScan(ctx context.Context, collibraHttpClient *http.Client, scanR
 		if looksLikeHTML(body) {
 			return nil, signInRequiredError()
 		}
-		return nil, errors.New("Collibra answered success but the response did not contain a scan id")
+		return nil, errors.New("the answer from Collibra did not contain a scan id")
 	}
 	return &scan, nil
 }

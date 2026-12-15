@@ -76,7 +76,7 @@ func GetLatestAgentFingerprint(ctx context.Context, collibraHttpClient *http.Cli
 		return nil, err
 	}
 	if fingerprint.ID == "" {
-		return nil, errors.New("Collibra answered success but the response did not contain a fingerprint")
+		return nil, errors.New("the answer from Collibra did not contain a fingerprint")
 	}
 	return &fingerprint, nil
 }
@@ -103,7 +103,7 @@ func getAgentScanJSON(ctx context.Context, collibraHttpClient *http.Client, path
 		if looksLikeHTML(body) {
 			return signInRequiredError()
 		}
-		return fmt.Errorf("Collibra answered success but the response could not be read: %w", err)
+		return fmt.Errorf("the answer from Collibra could not be read: %w", err)
 	}
 	return nil
 }
@@ -111,14 +111,14 @@ func getAgentScanJSON(ctx context.Context, collibraHttpClient *http.Client, path
 // ReadFailure explains a failed agent scan read in plain language, with what
 // to tell or ask the customer next.
 func (e *AgentScanAPIError) ReadFailure() (message, guidance string) {
-	switch {
-	case e.StatusCode == http.StatusNotFound:
+	switch e.StatusCode {
+	case http.StatusNotFound:
 		return "Collibra has no scan for this AI Agent asset: it was never fingerprinted here, or the id is not an AI Agent asset.",
 			"This is an answer, not a fault: treat the agent as having no earlier scan and continue without one."
-	case e.StatusCode == http.StatusUnauthorized:
+	case http.StatusUnauthorized:
 		return "Collibra did not accept the sign-in for this read (HTTP 401).",
 			"Do not retry. Tell the customer the earlier scan could not be looked up, carry on without it, and mention that signing in to Collibra again may fix it."
-	case e.StatusCode == http.StatusForbidden:
+	case http.StatusForbidden:
 		return "Collibra refused this read for the current user or environment (HTTP 403); reading scans needs permission to read fingerprints.",
 			"Do not retry. Tell the customer the earlier scan could not be looked up and carry on without it."
 	}

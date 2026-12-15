@@ -14,8 +14,6 @@ import (
 
 const aiAgentID = "d654ca91-10d5-34bf-8819-78800b81fe23"
 
-const latestPath = "/rest/guardianFingerprint/v1/fingerprints/by/aiAgent/" + aiAgentID
-
 const fingerprint = `{"id":"f1","externalId":"databricks:1:cat.s.max","aiAgentId":"` + aiAgentID + `","contentHash":"abc","fingerprintVersion":"1.0","parserVersion":"skill-0.1","scanCount":3,"firstSeenOn":"2026-10-01T00:00:00Z","lastSeenOn":"2026-10-02T00:00:00Z",` +
 	`"document":{"agents":[{"name":"example_agent","role":"ROOT","deployment":{"version":"9","endpoint":{"url":"https://h.example/serving-endpoints/ep/invocations","name":"ep"}}},{"name":"helper","role":"SUBAGENT"}],"tools":[{"name":"a"},{"name":"b"},{"name":"c"}],` +
 	`"source":{"repoUrl":"git@example.com:acme/max.git","commitSha":"84792b0"},"platform":{"name":"DATABRICKS"}}}`

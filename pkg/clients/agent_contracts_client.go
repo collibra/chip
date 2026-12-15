@@ -172,7 +172,7 @@ func CreateAgentContract(ctx context.Context, c *http.Client, req CreateAgentCon
 		return nil, err
 	}
 	if contract.ID == "" {
-		return nil, errors.New("Collibra answered success but the response did not contain a contract id")
+		return nil, errors.New("the answer from Collibra did not contain a contract id")
 	}
 	return &contract, nil
 }
@@ -277,7 +277,7 @@ func agentContractJSON(ctx context.Context, c *http.Client, method, pathAndQuery
 		if looksLikeHTML(body) {
 			return signInRequiredError()
 		}
-		return fmt.Errorf("Collibra answered success but the response could not be read: %w", err)
+		return fmt.Errorf("the answer from Collibra could not be read: %w", err)
 	}
 	return nil
 }
