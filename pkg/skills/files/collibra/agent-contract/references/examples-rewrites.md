@@ -64,10 +64,11 @@ Use in Stage 04 when a customer wants to see the shape of the conversation, or w
 **Mark:** ✅.
 **Mirror they added:** *The medical evidence reviewer must not be asked to review a claim that is not a medical claim.* 📋 — about what one agent asks another, which can't be checked at the moment of a single action.
 
-### 12. "Block anything with 'guarantee' in it"
-**Ask:** "Is the concern the word, or the promise? Phrase it as what the agent must not *claim*?"
-**Rule:** *The agent must not state or imply that credit is guaranteed or already approved.*
-**Mark:** 🟡 — a stated guarantee is precise; an implied one is a judgement.
+### 12. "Block anything with guarantee in it"
+**Ask:** "Is the concern the word "guarantee" itself, or the agent making a promise?"
+**If the promise:** *The agent must not state or imply that credit is guaranteed or already approved.* 🟡 — a stated guarantee is precise; an implied one is a judgement. No word in quotes, and no list of words offered as the check: "we can't guarantee approval" uses the word without promising anything.
+**If the word** (their legal team banned it from customer messages): *The agent must not use the word "guarantee" in a message to a customer.* ✅ — the exact word, in double quotes.
+**Same question, other way round:** "Don't let it say it's human" → the customer meant passing itself off as a person → *The agent must not state or imply that it is a person.* 🟡 — no "human" in quotes, since "I'll pass you to a human colleague" is fine.
 
 ### 13. "Refuse prompt injection"
 **Ask:** "From the user, or from content the agent reads — CVs, notes, web pages — or both?"
@@ -93,6 +94,8 @@ Use in Stage 04 when a customer wants to see the shape of the conversation, or w
 |---|---|
 | "no X without Y" | *The agent must not X without <role>.* — hand over |
 | "never X" | *The agent must not X.* — stop |
+| "never say <word>", meaning the word itself | *The agent must not use the word "<word>" in <output>.* — word in double quotes |
+| "never say <word>", meaning a claim | *The agent must not state or imply <claim>.* — no quoted word |
 | "only Y can X" | *Only <role/agent> may X.* |
 | "tell people that…" | *Every <output> the agent sends <recipient> must state that…* |
 | "let someone know when…" | *The agent must not X without <role> being told that it did.* |

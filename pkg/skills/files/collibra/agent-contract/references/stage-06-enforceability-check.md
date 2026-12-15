@@ -48,6 +48,10 @@ A condition that is **something the customer said in the conversation** ("where 
 "Be careful with", "consider", "keep in mind", "protect", "respect", "handle appropriately" — with no verb the agent performs. Mark ⚠️ with a rewrite that names an action from Stage 02.
 
 ### C5. Is the subject concrete? → 🟡 or ⚠️
+- If the rule is about a **word** the agent uses or must use (`statement-guide.md › Naming a word`):
+  - The word is in double quotes or backticks → the word itself can be checked; carry on to C6.
+  - The word is bare or in single quotes, and the rule only works as a word check ("must not use the word guarantee") → **⚠️**. Rewrite it with the word in double quotes if the customer means the word, or as a claim with no quoted word if they mean the meaning. Say: *"As written, it isn't clear what this is about. Do you mean the word itself (a), or what the agent says with it (b)?"*
+  - A quoted word that stands for a meaning, such as *The agent must not say "human"* when the concern is the agent passing itself off as a person → **⚠️**, rewrite it as the claim. Then check the claim like any other judgement below. Never offer a word check as the way to make a claim enforceable.
 - If the judgement **is the obligation** — tone, hostility, stereotyping, implying dishonesty, truthfulness of an explanation, staying on topic, recognising what a customer says, instructions "however phrased" → **🟡**. Say: *"The precise part — e.g. that a message goes to this recipient — is enforced. Whether wording 'stereotypes' is a judgement about meaning, so that part is recorded."*
 - If a judgement word merely **qualifies an otherwise precise action** ("excessive rows", "sensitive tables", "inappropriate advice") → **⚠️**; ask what it means here.
 

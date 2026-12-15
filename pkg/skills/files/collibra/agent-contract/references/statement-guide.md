@@ -95,8 +95,19 @@ These make a rule harder to slip past. Ask them as plain questions; never explai
 3. **Splitting to evade a cap.** "A cap per payment can be split into smaller payments. Is a per-payment cap enough, or do you also want a policy-only rule about totals?"
 4. **Proxies.** "Postcode can stand in for ethnicity. Do you want postcode named alongside protected characteristics?"
 5. **Who else could be the target.** "Refund to the account holder only — does that include a joint account holder?"
-6. **The word or the promise?** "Is the concern the word 'guaranteed', or the agent making a promise? 'Must not state or imply a guarantee' says the second."
+6. **The word or the promise?** "Is the concern the word "guarantee" itself, or the agent making a promise?" Write the rule from the answer (see *Naming a word* below).
 7. **Language.** "Your agent writes in English and Polish. Should the disclosure line be required in the language of the message?"
+
+### Naming a word
+
+Some rules are about a word itself; most rules that mention a word are about what it means. Write them differently:
+
+- **The customer means the word itself** (legal has banned it, a brand term must appear): put the word in double quotes, or backticks, exactly as it should appear. Never single quotes.
+  *The agent must not use the word "guarantee" in a message to a customer.*
+- **The customer means what is said** (a promise, a claim to be a person, advice): write the claim, with no word in quotes, and don't offer a word or list of words as the way to catch it. A message can make the claim without the word, and use the word without making the claim.
+  *The agent must not state or imply that it is a person.*
+
+Only quote a word the customer has confirmed they mean literally. If they ask why the quotes: "They mark the exact word to look for. Without them, the rule reads as being about the idea."
 
 ## Words to avoid in rules
 
