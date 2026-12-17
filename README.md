@@ -125,6 +125,8 @@ This Go-based MCP server acts as a bridge between AI applications and Collibra, 
 
 ## Running and Configuration
 
+> **Breaking change:** `./mcp.yaml` in the current directory is no longer loaded automatically. Read about the new `--config` option in [CONFIG.md](docs/CONFIG.md#configuration-file).
+
 ### Authentication Options
 
 The server supports two authentication approaches, either configured through environment variables or a configuration file
